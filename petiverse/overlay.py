@@ -1,0 +1,108 @@
+from PySide6.QtCore import QPoint, QRectF, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QPainter, QPixmap, QRegion, QTransform
+from PySide6.QtWidgets import QWidget
+
+
+class DesktopOverlay(QWidget):
+    grabbed = Signal()
+    dragged = Signal(QPoint)
+    released = Signal(bool)
+
+    def __init__(self, size: int = 128):
+        super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.frame = QPixmap()
+        self.flipped = False
+        self.offset: QPoint | None = None
+        self.start = QPoint()
+        self.moved = False
+        self.click_through = False
+        self.resize(size, size)
+        self.configure(True, False)
+
+    def configure(self, on_top: bool, click_through: bool):
+        flags = (
+            Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+        if on_top:
+            flags |= Qt.WindowType.WindowStaysOnTopHint
+        if click_through:
+            flags |= Qt.WindowType.WindowTransparentForInput
+        self.click_through = click_through
+        if flags != self.windowFlags():
+            visible, position = self.isVisible(), self.pos()
+            self.setWindowFlags(flags)
+            self.move(position)
+            if visible:
+                self.show()
+        self.update_input_region()
+
+    def target(self) -> QRectF:
+        if self.frame.isNull():
+            return QRectF()
+        ratio = min(self.width() / self.frame.width(), self.height() / self.frame.height())
+        width, height = self.frame.width() * ratio, self.frame.height() * ratio
+        return QRectF((self.width() - width) / 2, self.height() - height, width, height)
+
+    def update_input_region(self):
+        if self.frame.isNull() or self.click_through:
+            self.clearMask()
+            return
+        target = self.target().toRect()
+        pixmap = self.frame.scaled(
+            target.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        if self.flipped:
+            pixmap = pixmap.transformed(QTransform().scale(-1, 1))
+        mask = pixmap.mask()
+        if not mask.isNull():
+            self.setMask(QRegion(mask).translated(target.topLeft()))
+        else:
+            self.clearMask()
+
+    def present(self, frame: QPixmap, flipped: bool):
+        if self.frame.cacheKey() != frame.cacheKey() or flipped != self.flipped:
+            self.frame, self.flipped = frame, flipped
+            self.update_input_region()
+            self.update()
+
+    def resizeEvent(self, event):
+        self.update_input_region()
+        super().resizeEvent(event)
+
+    def paintEvent(self, event):
+        if self.frame.isNull():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self.flipped:
+            painter.translate(self.width(), 0)
+            painter.scale(-1, 1)
+        painter.drawPixmap(self.target(), self.frame, QRectF(self.frame.rect()))
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.start = event.globalPosition().toPoint()
+            self.offset = self.start - self.pos()
+            self.moved = False
+            self.grabbed.emit()
+
+    def mouseMoveEvent(self, event):
+        if self.offset is not None:
+            point = event.globalPosition().toPoint()
+            self.moved |= (point - self.start).manhattanLength() >= 4
+            if self.moved:
+                self.dragged.emit(point - self.offset)
+
+    def mouseReleaseEvent(self, event):
+        if self.offset is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.offset = None
+            self.released.emit(self.moved)
+
+
+def available_screens():
+    return [screen.availableGeometry() for screen in QGuiApplication.screens()]

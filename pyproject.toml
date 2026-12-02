@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "petiverse"
+version = "1.0.0"
+description = "An offline desktop home for animated pets"
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.8,<7", "Pillow>=11,<13"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1", "pytest-qt>=4.4,<5"]
+build = ["pyinstaller>=6.12,<7"]
+
+[project.gui-scripts]
+petiverse = "petiverse.app:main"
+
+[tool.setuptools.packages.find]
+include = ["petiverse*"]
+
+[tool.setuptools.package-data]
+petiverse = ["assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
