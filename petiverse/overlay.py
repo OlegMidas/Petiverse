@@ -12,6 +12,7 @@ class DesktopOverlay(QWidget):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.frame = QPixmap()
         self.flipped = False
@@ -48,6 +49,9 @@ class DesktopOverlay(QWidget):
         return QRectF((self.width() - width) / 2, self.height() - height, width, height)
 
     def update_input_region(self):
+        # Windows layered windows already hit-test nonzero-alpha pixels.
+        if QGuiApplication.platformName() in {"windows", "offscreen"}:
+            return
         if self.frame.isNull() or self.click_through:
             self.clearMask()
             return

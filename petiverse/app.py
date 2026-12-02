@@ -1,20 +1,150 @@
 import sys
+from pathlib import Path
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QLocale, QLockFile, QStandardPaths, QTimer, QUrl
+from PySide6.QtMultimedia import QSoundEffect
+from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
+from .dashboard import Dashboard
+from .i18n import translate
+from .importer import ImportManager
 from .pets import BUILTIN, PetManager
+from .settings import SettingsManager
+from .sprites import ASSETS
+from .tray import TrayController
+from .windows import WINDOWS, fullscreen_active, set_autostart
+
+
+class Application:
+    def __init__(self, app: QApplication, settings: SettingsManager):
+        self.settings = settings
+        self.profile = settings.load()
+        self.importer = ImportManager(settings.root / "pets")
+        try:
+            installed, errors = self.importer.scan()
+        except OSError:
+            installed, errors = [], ["library"]
+        self.definitions = {definition.id: definition for definition in [BUILTIN, *installed]}
+        self.manager = PetManager(app)
+        self.dashboard = Dashboard(
+            self.profile, self.definitions, self.manager, self.importer,
+            QSystemTrayIcon.isSystemTrayAvailable(), WINDOWS,
+        )
+        self.tray = TrayController(self.dashboard, self.toggle_visibility, app.quit, app)
+        self.fullscreen_timer = QTimer(app, interval=750)
+        self.fullscreen_timer.timeout.connect(self.update_fullscreen)
+        self.autosave_timer = QTimer(app, interval=12_000)
+        self.autosave_timer.timeout.connect(self.save)
+        self.autosave_timer.start()
+        self.sound = QSoundEffect(app)
+        self.sound.setSource(QUrl.fromLocalFile(str(ASSETS / "chime.wav")))
+        self.dashboard.settings_changed.connect(self.update_setting)
+        self.dashboard.save_requested.connect(self.save)
+        self.dashboard.visibility_requested.connect(self.toggle_visibility)
+        self.manager.interacted.connect(self.interaction)
+        app.aboutToQuit.connect(self.shutdown)
+        self.apply_settings()
+        for state in self.profile.pets:
+            if state.pet_id in self.definitions:
+                self.manager.add(self.definitions[state.pet_id], state)
+        if self.profile.first_run:
+            self.manager.add(BUILTIN, size=self.profile.preferences.default_size)
+        if errors:
+            self.dashboard.set_status("Some library entries could not be loaded.")
+        if self.settings.warning:
+            self.dashboard.set_status("Settings were unreadable. Default values were restored.")
+        if self.profile.first_run:
+            self.save()
+
+    def save(self):
+        self.profile.pets = [pet.state for pet in self.manager.instances.values()]
+        try:
+            self.settings.save(self.profile)
+        except OSError:
+            self.dashboard.set_status("Could not save settings.")
+
+    def update_setting(self, key, value):
+        if key == "autostart":
+            try:
+                set_autostart(value)
+            except OSError:
+                self.dashboard.set_status("Could not change Windows startup.")
+                self.dashboard.refresh()
+                return
+        setattr(self.profile.preferences, key, value)
+        self.apply_settings()
+        if key == "language":
+            self.dashboard.render_shell()
+        self.save()
+
+    def apply_settings(self):
+        prefs = self.profile.preferences
+        self.manager.hidden = prefs.hidden
+        self.manager.on_top = prefs.on_top
+        self.manager.click_through = prefs.click_through
+        self.manager.frequency = prefs.frequency / 100
+        self.manager.set_power_saving(prefs.power_saving)
+        self.sound.setVolume(prefs.volume / 100)
+        if WINDOWS and prefs.pause_fullscreen:
+            if not self.fullscreen_timer.isActive():
+                self.fullscreen_timer.start()
+        else:
+            self.fullscreen_timer.stop()
+        self.update_fullscreen()
+        self.manager.apply_visibility()
+        self.dashboard.update_sidebar()
+        self.dashboard.start_previews()
+        self.tray.refresh(prefs.language, prefs.hidden)
+
+    def update_fullscreen(self):
+        hidden = self.fullscreen_timer.isActive() and fullscreen_active()
+        if hidden != self.manager.fullscreen:
+            self.manager.fullscreen = hidden
+            self.manager.apply_visibility()
+            if self.dashboard.page == "Active Pets":
+                self.dashboard.refresh()
+
+    def interaction(self):
+        if self.sound.volume() and not self.sound.isPlaying():
+            self.sound.play()
+        self.save()
+
+    def toggle_visibility(self):
+        self.update_setting("hidden", not self.profile.preferences.hidden)
+        if self.dashboard.page == "Active Pets":
+            self.dashboard.refresh()
+
+    def shutdown(self):
+        self.autosave_timer.stop()
+        self.fullscreen_timer.stop()
+        self.tray.hide()
+        self.save()
+        self.manager.close()
 
 
 def main():
     app = QApplication(sys.argv)
-    manager = PetManager(app)
-    manager.add(BUILTIN)
-    manager.add(BUILTIN, size=96)
-    timer = QTimer(app, interval=250)
-    timer.timeout.connect(lambda: app.quit() if not manager.instances else None)
-    timer.start()
-    return app.exec()
+    app.setApplicationName("Petiverse")
+    app.setApplicationDisplayName("Petiverse")
+    app.setStyle("Fusion")
+    language = "ru" if QLocale.system().language() == QLocale.Language.Russian else "en"
+    root = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        QMessageBox.critical(None, "Petiverse", translate(language, "Could not save settings."))
+        return 1
+    lock = QLockFile(str(root / "petiverse.lock"))
+    if not lock.tryLock(0):
+        QMessageBox.information(None, "Petiverse", translate(language, "Petiverse is already running. Check the system tray."))
+        return 0
+    controller = Application(app, SettingsManager(root, language))
+    app.setQuitOnLastWindowClosed(not controller.dashboard.has_tray)
+    if "--background" not in sys.argv or not controller.dashboard.has_tray:
+        controller.dashboard.show()
+    result = app.exec()
+    lock.unlock()
+    return result
 
 
 if __name__ == "__main__":
