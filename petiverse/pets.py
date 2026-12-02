@@ -1,0 +1,187 @@
+from dataclasses import dataclass, field
+from random import Random
+from time import monotonic
+from uuid import uuid4
+
+from PySide6.QtCore import QObject, QPoint, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
+
+from .behavior import BehaviorEngine, Personality
+from .movement import MovementEngine
+from .overlay import DesktopOverlay, available_screens
+from .sprites import EMBER, AnimationEngine, Sprite, SpriteLoader
+
+
+@dataclass(frozen=True)
+class PetDefinition:
+    id: str
+    name: str
+    sprite: Sprite
+    personality: Personality = Personality()
+
+
+BUILTIN = PetDefinition("ember", "Ember", EMBER)
+
+
+@dataclass
+class PetState:
+    pet_id: str
+    x: int
+    y: int
+    size: int = 128
+    activity: int = 100
+    hidden: bool = False
+    id: str = field(default_factory=lambda: uuid4().hex)
+
+
+class PetInstance:
+    def __init__(self, definition: PetDefinition, state: PetState, loader: SpriteLoader):
+        self.definition = definition
+        self.state = state
+        self.overlay = DesktopOverlay(state.size)
+        self.movement = MovementEngine(state.x, state.y, state.size)
+        self.behavior = BehaviorEngine(Random(state.id), definition.personality)
+        self.animation = AnimationEngine(definition.sprite, loader)
+        self.overlay.grabbed.connect(self.grab)
+        self.overlay.dragged.connect(self.drag)
+        self.overlay.released.connect(self.release)
+        self.overlay.present(*self.animation.frame("idle", 0, 1))
+
+    def grab(self):
+        self.behavior.since_interaction = 0
+
+    def drag(self, position: QPoint):
+        self.movement.x, self.movement.y = position.x(), position.y()
+        screens = available_screens()
+        if screens:
+            self.movement.constrain(screens, position + QPoint(self.state.size // 2, self.state.size // 2))
+        self.place()
+
+    def release(self, moved: bool):
+        screens = available_screens()
+        if screens and moved:
+            self.movement.release(screens)
+        else:
+            self.behavior.react()
+
+    def resize(self, size: int, screens):
+        self.movement.y += self.movement.size - size
+        self.state.size = self.movement.size = size
+        self.overlay.resize(size, size)
+        if screens:
+            self.movement.release(screens)
+        self.place()
+
+    def place(self):
+        x, y = round(self.movement.x), round(self.movement.y)
+        if (x, y) != (self.overlay.x(), self.overlay.y()):
+            self.overlay.move(x, y)
+        self.state.x, self.state.y = x, y
+
+    def tick(self, seconds: float, frequency: float, screens):
+        if self.overlay.offset is not None:
+            state = "dragging"
+        else:
+            if not self.movement.falling:
+                self.behavior.advance(seconds, frequency * self.state.activity / 100)
+            self.movement.advance(seconds, self.behavior.speed, screens)
+            state = "falling" if self.movement.falling else self.behavior.state
+        self.place()
+        self.overlay.present(*self.animation.frame(state, seconds, self.movement.facing))
+
+
+class PetManager(QObject):
+    changed = Signal()
+    interacted = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.loader = SpriteLoader()
+        self.instances: dict[str, PetInstance] = {}
+        self.hidden = False
+        self.fullscreen = False
+        self.on_top = True
+        self.click_through = False
+        self.frequency = 1.0
+        self.screens = available_screens()
+        self.last_tick = monotonic()
+        self.timer = QTimer(self, interval=33)
+        self.timer.timeout.connect(self.tick)
+        app = QGuiApplication.instance()
+        app.screenAdded.connect(self.screen_added)
+        app.screenRemoved.connect(self.refresh_screens)
+        for screen in app.screens():
+            self.screen_added(screen)
+
+    def screen_added(self, screen):
+        screen.availableGeometryChanged.connect(self.refresh_screens)
+        self.refresh_screens()
+
+    def refresh_screens(self, *_):
+        self.screens = available_screens()
+        if self.screens:
+            for pet in self.instances.values():
+                pet.movement.release(self.screens)
+                pet.place()
+
+    def add(self, definition: PetDefinition, state: PetState | None = None, size: int = 128):
+        if state is None:
+            from PySide6.QtGui import QCursor
+
+            point = QCursor.pos()
+            movement = MovementEngine(point.x(), point.y(), size)
+            if self.screens:
+                region = movement.screen_for(self.screens, point)
+                movement.x = region.center().x() - size // 2 + 36 * (len(self.instances) % 5 - 2)
+                movement.y = movement.bounds(region)[1]
+            state = PetState(definition.id, round(movement.x), round(movement.y), size)
+        instance = PetInstance(definition, state, self.loader)
+        if self.screens:
+            instance.movement.release(self.screens)
+        instance.place()
+        self.instances[state.id] = instance
+        instance.overlay.released.connect(lambda _: self.interacted.emit())
+        self.apply_visibility()
+        self.changed.emit()
+        return instance
+
+    def remove(self, instance_id: str):
+        pet = self.instances.pop(instance_id)
+        pet.overlay.close()
+        pet.overlay.deleteLater()
+        self.apply_visibility()
+        self.changed.emit()
+
+    def apply_visibility(self):
+        active = False
+        for pet in self.instances.values():
+            pet.overlay.configure(self.on_top, self.click_through)
+            visible = not (pet.state.hidden or self.hidden or self.fullscreen)
+            if not visible or self.click_through:
+                if pet.overlay.offset is not None:
+                    pet.overlay.offset = None
+                    pet.release(True)
+            pet.overlay.setVisible(visible)
+            active |= visible
+        if active and not self.timer.isActive():
+            self.last_tick = monotonic()
+            self.timer.start()
+        elif not active:
+            self.timer.stop()
+
+    def tick(self):
+        now = monotonic()
+        seconds = min(now - self.last_tick, 0.125)
+        self.last_tick = now
+        if self.screens:
+            for pet in self.instances.values():
+                if pet.overlay.isVisible():
+                    pet.tick(seconds, self.frequency, self.screens)
+
+    def set_power_saving(self, enabled: bool):
+        self.timer.setInterval(100 if enabled else 33)
+
+    def close(self):
+        self.timer.stop()
+        for pet in self.instances.values():
+            pet.overlay.close()

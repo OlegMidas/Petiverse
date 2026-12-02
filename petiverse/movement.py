@@ -1,0 +1,66 @@
+from dataclasses import dataclass
+
+from PySide6.QtCore import QPoint, QRect
+
+
+@dataclass
+class MovementEngine:
+    x: float
+    y: float
+    size: int
+    facing: int = 1
+    velocity_x: float = 0
+    velocity_y: float = 0
+    falling: bool = False
+
+    def screen_for(self, screens: list[QRect], point: QPoint | None = None) -> QRect:
+        center = point if point is not None else QPoint(
+            round(self.x + self.size / 2), round(self.y + self.size / 2),
+        )
+
+        def distance(screen: QRect):
+            x = max(screen.left() - center.x(), center.x() - screen.right(), 0)
+            y = max(screen.top() - center.y(), center.y() - screen.bottom(), 0)
+            return x * x + y * y
+
+        return min(screens, key=distance)
+
+    def bounds(self, screen: QRect) -> tuple[int, int]:
+        return (
+            max(screen.left(), screen.right() + 1 - self.size),
+            max(screen.top(), screen.bottom() + 1 - self.size),
+        )
+
+    def constrain(self, screens: list[QRect], point: QPoint | None = None) -> QRect:
+        screen = self.screen_for(screens, point)
+        right, floor = self.bounds(screen)
+        self.x = min(max(self.x, screen.left()), right)
+        self.y = min(max(self.y, screen.top()), floor)
+        return screen
+
+    def release(self, screens: list[QRect], point: QPoint | None = None):
+        screen = self.constrain(screens, point)
+        self.velocity_x = self.velocity_y = 0
+        self.falling = self.y < self.bounds(screen)[1]
+
+    def advance(self, seconds: float, speed: float, screens: list[QRect]):
+        screen = self.constrain(screens)
+        right, floor = self.bounds(screen)
+        if self.falling:
+            self.velocity_y += 980 * seconds
+            self.y = min(floor, self.y + self.velocity_y * seconds)
+            if self.y == floor:
+                self.falling = False
+                self.velocity_y = 0
+            return
+
+        target = speed * self.facing
+        change = max(-240 * seconds, min(240 * seconds, target - self.velocity_x))
+        self.velocity_x += change
+        attempted = self.x + self.velocity_x * seconds
+        self.x = min(max(attempted, screen.left()), right)
+        if attempted == self.x:
+            return
+        if speed:
+            self.facing = -self.facing
+        self.velocity_x = 0
