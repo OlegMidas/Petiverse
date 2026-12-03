@@ -16,6 +16,7 @@ exe = EXE(
     name="Petiverse",
     console=False,
     icon=str(assets / "petiverse.ico"),
+    version=str(root / "packaging" / "windows-version.txt"),
     upx=False,
 )
 collect = COLLECT(

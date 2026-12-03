@@ -57,4 +57,7 @@ def resize_dialog(view, instance):
     done = QPushButton(view.tr("Done"))
     done.clicked.connect(dialog.accept)
     layout.addWidget(done)
+    dialog.finished.connect(
+        lambda _: view.refresh() if view.page == "Active Pets" else None
+    )
     dialog.open()

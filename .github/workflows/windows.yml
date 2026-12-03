@@ -46,6 +46,6 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Petiverse smoke test exited with $($process.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Petiverse-Windows-x64
+          name: Petiverse-Windows-x64-v0.2
           path: dist/Petiverse/
           if-no-files-found: error

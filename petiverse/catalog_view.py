@@ -346,9 +346,15 @@ class CatalogView(QWidget):
         if installed:
             self.spawn.emit(installed)
 
+    def update_playback(self):
+        if self.isVisible() and not self.owner.profile.preferences.animations_paused:
+            self.playback.start()
+        else:
+            self.playback.stop()
+
     def showEvent(self, event):
         super().showEvent(event)
-        self.playback.start()
+        self.update_playback()
         if not self.entries and not self.message:
             self.load()
         self.request_preview()

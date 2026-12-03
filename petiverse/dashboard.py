@@ -134,7 +134,7 @@ class Dashboard(QWidget):
         self.setWindowTitle("Petiverse")
         self.setWindowIcon(QIcon(str(ASSETS / "petiverse.ico")))
 
-        self.setMinimumSize(750, 530)
+        self.setMinimumSize(850, 530)
         self.resize(1000, 690)
         self.page = "My Pets"
         self.status_data = ("", {})
@@ -181,7 +181,7 @@ class Dashboard(QWidget):
                 widget.deleteLater()
 
         sidebar = panel("Sidebar")
-        sidebar.setFixedWidth(222)
+        sidebar.setFixedWidth(244)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(18, 23, 18, 22)
         sidebar_layout.setSpacing(6)
@@ -213,13 +213,13 @@ class Dashboard(QWidget):
 
         content = QWidget()
         self.content = QVBoxLayout(content)
-        self.content.setContentsMargins(32, 25, 32, 16)
+        self.content.setContentsMargins(26, 25, 26, 16)
         self.content.setSpacing(8)
         self.heading = label("", "PageTitle")
         self.description = label("", "Muted", True)
         header = QHBoxLayout()
         header.addWidget(self.heading, 1)
-        self.theme_button = button("", self.toggle_theme)
+        self.theme_button = button("", self.toggle_theme, "ThemeSwitch")
         self.theme_button.setFixedSize(44, 40)
         header.addWidget(self.theme_button)
         self.content.addLayout(header)

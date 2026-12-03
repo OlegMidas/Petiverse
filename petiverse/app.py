@@ -114,6 +114,7 @@ class Application:
         self.manager.apply_visibility()
         self.dashboard.update_sidebar()
         self.dashboard.start_previews()
+        self.dashboard.catalog.update_playback()
         self.tray.refresh(prefs.language, prefs.hidden, prefs.click_through)
 
     def update_fullscreen(self):
