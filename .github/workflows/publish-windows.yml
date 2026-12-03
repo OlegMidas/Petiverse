@@ -1,0 +1,49 @@
+name: Publish verified Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        type: string
+      build_run:
+        description: Successful Windows workflow run for this tag
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      BUILD_RUN: ${{ inputs.build_run }}
+    steps:
+      - name: Verify and download the Windows build
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg sha "$sha" '.head_sha == $sha and .conclusion == "success" and .path == ".github/workflows/windows.yml"'
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "Petiverse-Windows-x64-$RELEASE_TAG" --dir Petiverse
+          test -f Petiverse/Petiverse.exe
+          test -d Petiverse/_internal
+      - name: Publish portable ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="Petiverse-Windows-x64-$RELEASE_TAG"
+          zip -qr "$base.zip" Petiverse
+          sha256sum "$base.zip" > "$base.sha256"
+          gh release upload "$RELEASE_TAG" "$base.zip" "$base.sha256" --repo "$GITHUB_REPOSITORY"
+          gh release edit "$RELEASE_TAG" --draft=false --repo "$GITHUB_REPOSITORY"
