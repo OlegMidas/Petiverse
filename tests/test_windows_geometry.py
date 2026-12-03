@@ -44,6 +44,10 @@ def perform():
         window.setGeometry(220, 310, 400, 260)
     elif action == "minimize":
         window.showMinimized()
+    elif action == "restore":
+        window.showNormal()
+    elif action == "close":
+        window.close()
     elif action == "quit":
         app.quit()
 

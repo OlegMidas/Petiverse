@@ -39,6 +39,9 @@ def platform_smoke(app, hwnd: int, control: Path, result: Path) -> int:
         def check():
             nonlocal stage, started, before, moved
             elapsed = monotonic() - started
+            if elapsed > (35 if stage == "hold" else 8):
+                finish(f"timed out in {stage}")
+                return
             tops = [
                 edge
                 for edge in manager.window_manager.snapshot()
@@ -118,12 +121,34 @@ def platform_smoke(app, hwnd: int, control: Path, result: Path) -> int:
                     for pet in (seated, thrown)
                 )
             ):
+                control.write_text("restore", encoding="ascii")
+                stage, started = "restore", monotonic()
+            elif stage == "restore" and tops:
+                edge = max(tops, key=lambda top: top.right - top.left)
+                seated.overlay.dragged.emit(
+                    QPoint(round(edge.left + 90), round(edge.y - 75))
+                )
+                seated.overlay.released.emit(True)
+                if (
+                    seated.movement.sitting is None
+                    or seated.movement.sitting.hwnd != hwnd
+                ):
+                    finish("could not reseat after restoring the window")
+                    return
+                moved = edge
+                control.write_text("close", encoding="ascii")
+                stage, started = "close", monotonic()
+            elif (
+                stage == "close"
+                and moved is not None
+                and not tops
+                and seated.movement.sitting is None
+                and seated.overlay.y() + 72 > moved.y + 2
+            ):
                 finish(
-                    "gentle drop, arc, two pets seated for 30 s, move and resize, minimize and fall passed",
+                    "gentle drop, arc, two pets seated for 30 s, move, resize, minimize, close and fall passed",
                     True,
                 )
-            if elapsed > (35 if stage == "hold" else 8):
-                finish(f"timed out in {stage}")
 
         timer.timeout.connect(check)
         timer.start()
