@@ -43,6 +43,7 @@ class PetInstance:
         self, definition: PetDefinition, state: PetState, loader: SpriteLoader
     ):
         self.definition = definition
+        self.throw_multiplier = 1.0
         self.state = state
         self.overlay = DesktopOverlay(state.size)
         self.movement = MovementEngine(state.x, state.y, state.size)
@@ -65,10 +66,14 @@ class PetInstance:
             )
         self.place()
 
-    def release(self, moved: bool):
+    def release(self, moved: bool, *, with_throw=True):
         screens = available_screens()
         if screens and moved:
-            self.movement.release(screens)
+            vx, vy = self.overlay.release_velocity if with_throw else (0, 0)
+            self.movement.release(
+                screens,
+                velocity=(vx * self.throw_multiplier, vy * self.throw_multiplier),
+            )
         else:
             self.behavior.react()
 
@@ -211,7 +216,7 @@ class PetManager(QObject):
             if not visible or ignore:
                 if pet.overlay.offset is not None:
                     pet.overlay.offset = None
-                    pet.release(True)
+                    pet.release(True, with_throw=False)
             pet.overlay.setVisible(visible)
             active |= visible
         if active and not self.timer.isActive():

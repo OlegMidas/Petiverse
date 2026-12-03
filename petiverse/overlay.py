@@ -1,6 +1,10 @@
+from time import monotonic
+
 from PySide6.QtCore import QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QPainter, QPixmap, QRegion, QTransform
 from PySide6.QtWidgets import QWidget
+
+from .throw import ThrowSampler
 
 
 class DesktopOverlay(QWidget):
@@ -21,6 +25,8 @@ class DesktopOverlay(QWidget):
         self.offset: QPoint | None = None
         self.start = QPoint()
         self.moved = False
+        self.throw_sampler = ThrowSampler()
+        self.release_velocity = (0.0, 0.0)
         self.click_through = False
         self.pinned = False
         self.resize(size, size)
@@ -103,6 +109,8 @@ class DesktopOverlay(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
+            self.throw_sampler.record(event.globalPosition(), monotonic(), start=True)
+            self.release_velocity = (0.0, 0.0)
             self.start = event.globalPosition().toPoint()
             self.offset = self.start - self.pos()
             self.moved = False
@@ -110,6 +118,7 @@ class DesktopOverlay(QWidget):
 
     def mouseMoveEvent(self, event):
         if self.offset is not None:
+            self.throw_sampler.record(event.globalPosition(), monotonic())
             point = event.globalPosition().toPoint()
             self.moved |= (point - self.start).manhattanLength() >= 4
             if self.moved and not self.pinned:
@@ -117,6 +126,9 @@ class DesktopOverlay(QWidget):
 
     def mouseReleaseEvent(self, event):
         if self.offset is not None and event.button() == Qt.MouseButton.LeftButton:
+            now = monotonic()
+            self.throw_sampler.record(event.globalPosition(), now)
+            self.release_velocity = self.throw_sampler.velocity(now)
             self.offset = None
             self.released.emit(self.moved and not self.pinned)
         elif event.button() == Qt.MouseButton.RightButton:
