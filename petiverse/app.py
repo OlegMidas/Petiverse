@@ -222,6 +222,12 @@ def main():
     app.setApplicationName("Petiverse")
     app.setApplicationDisplayName("Petiverse")
     app.setStyle("Fusion")
+    if len(sys.argv) == 5 and sys.argv[1] == "--platform-smoke-test":
+        from .platform_smoke import platform_smoke
+
+        return platform_smoke(
+            app, int(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
+        )
     if "--smoke-test" in sys.argv:
         return smoke_test(app)
     language = "ru"
