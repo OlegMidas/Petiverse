@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QRect
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QPixmap, QRegion
 
 ASSETS = Path(__file__).parent / "assets"
 
@@ -46,6 +46,7 @@ class SpriteLoader:
     def __init__(self):
         self.sheets: OrderedDict[Path, QPixmap] = OrderedDict()
         self.frames: OrderedDict[tuple, QPixmap] = OrderedDict()
+        self.feet: OrderedDict[int, float] = OrderedDict()
 
     def frame(self, sprite: Sprite, row: int, column: int) -> QPixmap:
         key = (sprite.path, sprite.width, sprite.height, row, column)
@@ -70,6 +71,21 @@ class SpriteLoader:
                 self.frames.popitem(last=False)
         self.frames.move_to_end(key)
         return self.frames[key]
+
+    def foot_ratio(self, frame: QPixmap) -> float:
+        key = frame.cacheKey()
+        if key not in self.feet:
+            mask = frame.mask()
+            bottom = (
+                QRegion(mask).boundingRect().bottom() + 1
+                if not mask.isNull()
+                else frame.height()
+            )
+            self.feet[key] = bottom / frame.height() if bottom > 0 else 1.0
+            if len(self.feet) > 320:
+                self.feet.popitem(last=False)
+        self.feet.move_to_end(key)
+        return self.feet[key]
 
     def discard(self, path: Path):
         self.sheets.pop(path, None)
@@ -96,7 +112,7 @@ class AnimationEngine:
         )
         if clip is None:
             clip = self.sprite.clips.get(state)
-        if clip is None and state == "landing":
+        if clip is None and state in {"landing", "sitting_on_window"}:
             clip = self.sprite.clips.get("sitting")
         if clip is None:
             clip = self.sprite.clips["idle"]

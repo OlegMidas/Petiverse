@@ -26,6 +26,11 @@ class Preferences:
     theme: str = "system"
     volume: int = 30
     fall_speed: str = "slow"
+    advanced_physics: bool = True
+    throw_strength: int = 85
+    collision_elasticity: int = 16
+    window_platforms: bool = True
+    window_roaming: bool = True
     frequency: int = 100
     default_size: int = 128
     limit: int = 8
@@ -96,6 +101,9 @@ class SettingsManager:
                 defaults.language = values["language"]
             for key in (
                 "autostart",
+                "advanced_physics",
+                "window_platforms",
+                "window_roaming",
                 "on_top",
                 "click_through",
                 "power_saving",
@@ -107,6 +115,8 @@ class SettingsManager:
                 setattr(defaults, key, flag(values.get(key), getattr(defaults, key)))
             for key, low, high in (
                 ("volume", 0, 100),
+                ("throw_strength", 0, 150),
+                ("collision_elasticity", 0, 45),
                 ("frequency", 0, 200),
                 ("default_size", 48, 384),
                 ("limit", 1, MAX_ACTIVE_PETS),

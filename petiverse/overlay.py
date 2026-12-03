@@ -22,6 +22,7 @@ class DesktopOverlay(QWidget):
         self.frame = QPixmap()
         self.flipped = False
         self.compression = 0.0
+        self.foot_ratio = 1.0
         self.offset: QPoint | None = None
         self.start = QPoint()
         self.moved = False
@@ -59,7 +60,12 @@ class DesktopOverlay(QWidget):
         )
         width, height = self.frame.width() * ratio, self.frame.height() * ratio
         height *= 1 - self.compression
-        return QRectF((self.width() - width) / 2, self.height() - height, width, height)
+        return QRectF(
+            (self.width() - width) / 2,
+            self.height() - height * self.foot_ratio,
+            width,
+            height,
+        )
 
     def set_compression(self, amount):
         if amount != self.compression:
@@ -84,13 +90,19 @@ class DesktopOverlay(QWidget):
             pixmap = pixmap.transformed(QTransform().scale(-1, 1))
         mask = pixmap.mask()
         if not mask.isNull():
-            self.setMask(QRegion(mask).translated(target.topLeft()))
+            self.setMask(
+                QRegion(mask).translated(target.topLeft()) & QRegion(self.rect())
+            )
         else:
             self.clearMask()
 
-    def present(self, frame: QPixmap, flipped: bool):
-        if self.frame.cacheKey() != frame.cacheKey() or flipped != self.flipped:
-            self.frame, self.flipped = frame, flipped
+    def present(self, frame: QPixmap, flipped: bool, foot_ratio: float = 1.0):
+        if (
+            self.frame.cacheKey() != frame.cacheKey()
+            or flipped != self.flipped
+            or foot_ratio != self.foot_ratio
+        ):
+            self.frame, self.flipped, self.foot_ratio = frame, flipped, foot_ratio
             self.update_input_region()
             self.update()
 

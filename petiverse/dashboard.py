@@ -746,7 +746,6 @@ class Dashboard(QWidget):
                 "fall_speed", (("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast"))
             )
         )
-        layout.addLayout(fall_row)
         layout.addWidget(self.check("on_top", "Always on top"))
         layout.addWidget(
             self.check(
@@ -767,6 +766,43 @@ class Dashboard(QWidget):
         )
         layout.addWidget(self.check("animations_paused", "Pause all animations"))
         body.addWidget(desktop)
+        physics = panel()
+        controls = QVBoxLayout(physics)
+        controls.setContentsMargins(17, 13, 17, 13)
+        controls.addWidget(label(self.translate_ui("Pet physics"), "SectionTitle"))
+        controls.addWidget(
+            self.check(
+                "advanced_physics",
+                "Throw and window physics",
+                hint="Turn off to restore vertical dropping without window platforms.",
+            )
+        )
+        controls.addLayout(fall_row)
+        for key, caption, maximum in (
+            ("throw_strength", "Throw strength", 150),
+            ("collision_elasticity", "Collision bounce", 45),
+        ):
+            option_row = QHBoxLayout()
+            field = label(self.translate_ui(caption), "Field")
+            control = number(
+                getattr(preferences, key),
+                0,
+                maximum,
+                "%",
+                lambda value, option=key: self.settings_changed.emit(option, value),
+                self.translate_ui(caption),
+            )
+            field.setBuddy(control)
+            option_row.addWidget(field, 1)
+            option_row.addWidget(control)
+            controls.addLayout(option_row)
+        controls.addWidget(
+            self.check("window_platforms", "Use window tops as platforms", self.windows)
+        )
+        controls.addWidget(
+            self.check("window_roaming", "Roam and jump from windows", self.windows)
+        )
+        body.addWidget(physics)
         body.addWidget(
             button(self.translate_ui("Start tutorial"), self.tutorial.begin),
             alignment=Qt.AlignmentFlag.AlignLeft,
@@ -871,8 +907,10 @@ class Dashboard(QWidget):
             if enabled:
                 instance.movement.falling = False
                 instance.movement.landing = 0
-            elif self.manager.screens:
-                instance.movement.release(self.manager.screens)
+            elif self.manager.screens and instance.movement.platform is None:
+                instance.movement.release(
+                    self.manager.screens, surfaces=instance.surfaces
+                )
         self.manager.apply_visibility()
         self.refresh()
         self.save_requested.emit()

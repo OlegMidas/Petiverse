@@ -118,6 +118,13 @@ class Application:
         self.manager.frequency = prefs.frequency / 100
         self.manager.set_power_saving(prefs.power_saving)
         self.manager.set_fall_speed(prefs.fall_speed)
+        self.manager.configure_physics(
+            prefs.advanced_physics,
+            prefs.throw_strength / 100,
+            prefs.collision_elasticity / 100,
+            WINDOWS and prefs.window_platforms,
+            prefs.window_roaming,
+        )
         self.sound.setVolume(prefs.volume / 100)
         if WINDOWS and prefs.pause_fullscreen:
             if not self.fullscreen_timer.isActive():

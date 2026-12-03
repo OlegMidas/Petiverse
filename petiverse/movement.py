@@ -5,6 +5,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect
 
+from .window_manager import WindowId, WindowSurface
+
 
 @dataclass(frozen=True)
 class FallPreset:
@@ -34,6 +36,8 @@ class MovementEngine:
     landing: float = 0
     preset: FallPreset = PRESETS["slow"]
     elasticity: float = 0.16
+    platform: WindowSurface | None = None
+    ignored_window: WindowId | None = None
 
     def screen_for(self, screens: list[QRect], point: QPoint | None = None) -> QRect:
         center = (
@@ -58,10 +62,34 @@ class MovementEngine:
             max(screen.top(), screen.bottom() + 1 - self.size),
         )
 
-    def constrain(self, screens: list[QRect], point: QPoint | None = None) -> QRect:
+    def horizontal_bounds(self, screen: QRect, screens: list[QRect]) -> tuple[int, int]:
+        left, end = screen.left(), screen.right() + 1
+        matching = [
+            (other.left(), other.right() + 1)
+            for other in screens
+            if other.top() == screen.top() and other.bottom() == screen.bottom()
+        ]
+        for start, stop in sorted(matching, reverse=True):
+            if start <= left <= stop:
+                left = start
+        for start, stop in sorted(matching):
+            if start <= end <= stop:
+                end = stop
+        return left, max(left, end - self.size)
+
+    def constrain(
+        self,
+        screens: list[QRect],
+        point: QPoint | None = None,
+        *,
+        crossing: bool = False,
+    ) -> QRect:
         screen = self.screen_for(screens, point)
         right, floor = self.bounds(screen)
-        self.x = min(max(self.x, screen.left()), right)
+        left = screen.left()
+        if crossing:
+            left, right = self.horizontal_bounds(screen, screens)
+        self.x = min(max(self.x, left), right)
         self.y = min(max(self.y, screen.top()), floor)
         return screen
 
@@ -70,9 +98,14 @@ class MovementEngine:
         screens: list[QRect],
         point: QPoint | None = None,
         velocity: tuple[float, float] = (0, 0),
+        surfaces: tuple[WindowSurface, ...] = (),
     ):
         screen = self.constrain(screens, point)
+        self.platform = None
+        self.ignored_window = None
         vx, vy = velocity
+        if self.y >= self.bounds(screen)[1] and vy >= 0 and abs(vx) >= 85:
+            vy = -min(135.0, abs(vx) * 0.2)
         self.velocity_x = min(850, max(-850, vx))
         self.velocity_y = min(self.preset.terminal, max(-550, vy))
         self.falling = self.y < self.bounds(screen)[1] or self.velocity_y < 0
@@ -81,16 +114,53 @@ class MovementEngine:
         if self.velocity_x:
             self.facing = 1 if self.velocity_x > 0 else -1
         self.landing = 0
+        if abs(vx) < 35 and abs(vy) < 35:
+            candidates = [
+                surface
+                for surface in surfaces
+                if screen.top() + self.size
+                <= surface.y
+                <= self.bounds(screen)[1] + self.size
+                and abs(surface.y - self.y - self.size) <= 12
+                and surface.contains(self.x + self.size / 2)
+            ]
+            if candidates:
+                self.land_on(
+                    min(
+                        candidates,
+                        key=lambda surface: abs(surface.y - self.y - self.size),
+                    )
+                )
 
-    def advance(self, seconds: float, speed: float, screens: list[QRect]):
-        screen = self.constrain(screens)
+    def advance(
+        self,
+        seconds: float,
+        speed: float,
+        screens: list[QRect],
+        surfaces: tuple[WindowSurface, ...] = (),
+        *,
+        roam_windows: bool = True,
+    ):
+        self.follow_platform(screens, surfaces)
+        screen = self.constrain(screens, crossing=self.falling)
+        if self.platform is not None and not roam_windows:
+            self.velocity_x = 0
+            speed = 0
         right, floor = self.bounds(screen)
         if self.falling:
+            left, right = self.horizontal_bounds(screen, screens)
             steps = max(1, ceil(seconds * 120))
             step = seconds / steps
             for _ in range(steps):
-                self.air_step_x(step, screen.left(), right)
-                if self.fall_step(step, floor, screen.top()):
+                start_x, start_y = self.x, self.y
+                self.air_step_x(step, left, right)
+                floor_hit = self.fall_step(step, floor, screen.top())
+                if surfaces and self.sweep_platforms(
+                    start_x, start_y, screen, surfaces
+                ):
+                    break
+                if floor_hit:
+                    self.ignored_window = None
                     break
             return
         if self.landing > 0:
@@ -106,11 +176,95 @@ class MovementEngine:
         travel += self.velocity_x * (seconds - ramp)
         attempted = self.x + travel
         self.x = min(max(attempted, screen.left()), right)
+        if self.platform is not None:
+            if not self.platform.contains(self.x + self.size / 2):
+                self.leave_platform()
+            elif attempted != self.x and speed:
+                self.facing = -self.facing
+                self.velocity_x = 0
+            return
         if attempted == self.x:
             return
         if speed:
             self.facing = -self.facing
         self.velocity_x = 0
+
+    def follow_platform(
+        self, screens: list[QRect], surfaces: tuple[WindowSurface, ...]
+    ):
+        old = self.platform
+        if old is None:
+            return
+        options = []
+        for surface in surfaces:
+            if surface.identity != old.identity:
+                continue
+            target = self.x + self.size / 2 + surface.window_left - old.window_left
+            center = min(max(target, surface.window_left + 1), surface.window_right - 1)
+            if not surface.contains(center):
+                continue
+            top_left = QPoint(
+                round(center - self.size / 2), round(surface.y - self.size)
+            )
+            screen = self.screen_for(
+                screens, top_left + QPoint(self.size // 2, self.size // 2)
+            )
+            right, floor = self.bounds(screen)
+            x = min(max(center - self.size / 2, screen.left()), right)
+            if screen.top() <= surface.y - self.size <= floor and surface.contains(
+                x + self.size / 2
+            ):
+                options.append((abs(x - self.x), abs(surface.y - old.y), x, surface))
+        if not options:
+            self.leave_platform()
+            return
+        _, _, self.x, self.platform = min(options, key=lambda item: item[:2])
+        self.y = self.platform.y - self.size
+
+    def leave_platform(self, *, jump: bool = False):
+        if self.platform is None:
+            return
+        self.ignored_window = self.platform.identity
+        self.platform = None
+        self.landing = 0
+        self.falling = True
+        self.velocity_y = -85 if jump else 0
+        if jump:
+            self.velocity_x = self.facing * 115
+
+    def land_on(self, surface: WindowSurface):
+        self.y = surface.y - self.size
+        self.platform = surface
+        self.ignored_window = None
+        self.falling = False
+        self.velocity_x = self.velocity_y = 0
+        self.landing = self.preset.landing
+
+    def sweep_platforms(
+        self, x: float, y: float, screen: QRect, surfaces: tuple[WindowSurface, ...]
+    ) -> bool:
+        depth = self.y - y
+        if depth <= 0:
+            return False
+        earliest = float("inf")
+        candidate = None
+        for surface in surfaces:
+            if (
+                surface.identity == self.ignored_window
+                or surface.y - self.size < screen.top()
+            ):
+                continue
+            time = (surface.y - self.size - y) / depth
+            if not 0 <= time <= 1 or time >= earliest:
+                continue
+            center = x + (self.x - x) * time + self.size / 2
+            if surface.contains(center):
+                earliest, candidate = time, surface
+        if candidate is None:
+            return False
+        self.x = x + (self.x - x) * earliest
+        self.land_on(candidate)
+        return True
 
     def air_step_x(self, step: float, left: int, right: int):
         decay = exp(-1.65 * step)

@@ -158,5 +158,12 @@
   "Pause all animations": "Pause all animations",
   "Start tutorial": "Start tutorial",
   "Disable click-through": "Disable click-through",
-  "Enable click-through": "Enable click-through"
+  "Enable click-through": "Enable click-through",
+  "Pet physics": "Pet physics",
+  "Throw and window physics": "Throw and window physics",
+  "Turn off to restore vertical dropping without window platforms.": "Turn off to restore vertical dropping without window platforms.",
+  "Throw strength": "Throw strength",
+  "Collision bounce": "Collision bounce",
+  "Use window tops as platforms": "Use window tops as platforms",
+  "Roam and jump from windows": "Roam and jump from windows"
 }

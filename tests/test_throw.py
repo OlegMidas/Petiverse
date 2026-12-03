@@ -35,3 +35,27 @@ def test_throw_bounces_gently_but_stays_inside_work_area():
     assert 0 <= pet.x <= 900 and 0 <= pet.y <= 700
     assert -160 <= pet.velocity_x < 0
     assert 0 < pet.velocity_y < 150
+
+
+def test_horizontal_floor_throw_makes_small_hop():
+    pet = MovementEngine(300, 700, 100)
+    pet.release(SCREEN, velocity=(500, 0))
+    pet.advance(0.1, 0, SCREEN)
+    assert pet.x > 340 and 680 < pet.y < 700
+
+
+def test_throw_crosses_a_joined_monitor_without_crossing_a_gap():
+    second = QRect(1000, 0, 800, 800)
+    pet = MovementEngine(865, 340, 100)
+    joined = [*SCREEN, second]
+    pet.release(joined, velocity=(460, -80))
+    for _ in range(23):
+        pet.advance(0.02, 0, joined)
+    assert pet.x > 1000 and pet.velocity_x > 0
+
+    separate = [*SCREEN, QRect(1100, 0, 800, 800)]
+    pet = MovementEngine(865, 340, 100)
+    pet.release(separate, velocity=(460, -80))
+    for _ in range(23):
+        pet.advance(0.02, 0, separate)
+    assert pet.x <= 900

@@ -10,6 +10,8 @@ from .behavior import BehaviorEngine, Personality
 from .movement import PRESETS, MovementEngine
 from .overlay import DesktopOverlay, available_screens
 from .sprites import EMBER, AnimationEngine, Sprite, SpriteLoader
+from .window_manager import WindowManager, WindowSurface
+from .windows_geometry import read_windows
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,9 @@ class PetInstance:
     ):
         self.definition = definition
         self.throw_multiplier = 1.0
+        self.surfaces: tuple[WindowSurface, ...] = ()
+        self.roam_windows = True
+        self.align_feet = False
         self.state = state
         self.overlay = DesktopOverlay(state.size)
         self.movement = MovementEngine(state.x, state.y, state.size)
@@ -58,6 +63,7 @@ class PetInstance:
         self.behavior.since_interaction = 0
 
     def drag(self, position: QPoint):
+        self.movement.platform = None
         self.movement.x, self.movement.y = position.x(), position.y()
         screens = available_screens()
         if screens:
@@ -73,6 +79,7 @@ class PetInstance:
             self.movement.release(
                 screens,
                 velocity=(vx * self.throw_multiplier, vy * self.throw_multiplier),
+                surfaces=self.surfaces,
             )
         else:
             self.behavior.react()
@@ -82,7 +89,10 @@ class PetInstance:
         self.state.size = self.movement.size = size
         self.overlay.resize(size, size)
         if screens:
-            self.movement.release(screens)
+            if self.movement.platform is not None:
+                self.movement.follow_platform(screens, self.surfaces)
+            else:
+                self.movement.release(screens, surfaces=self.surfaces)
         self.place()
 
     def place(self):
@@ -94,34 +104,64 @@ class PetInstance:
     def tick(self, seconds: float, frequency: float, screens, animations_paused=False):
         if self.overlay.offset is not None and not self.state.pinned:
             state = "dragging"
-        elif self.state.pinned:
+        elif (
+            self.state.pinned
+            and self.movement.platform is None
+            and not self.movement.falling
+        ):
             self.behavior.advance(seconds, 0)
             state = self.behavior.state
         else:
-            if not (
-                self.movement.falling or self.movement.landing or self.state.paused
-            ):
+            roaming = not (self.state.pinned or self.state.paused)
+            previous = self.behavior.state
+            if roaming and not (self.movement.falling or self.movement.landing):
                 self.behavior.advance(seconds, frequency * self.state.activity / 100)
+            if (
+                self.movement.platform is not None
+                and self.roam_windows
+                and roaming
+                and previous != "playing"
+                and self.behavior.state == "playing"
+            ):
+                center = self.movement.x + self.movement.size / 2
+                ledge = self.movement.platform
+                left, right = center - ledge.left, ledge.right - center
+                if min(left, right) < 35:
+                    self.movement.facing = -1 if left < right else 1
+                    self.movement.leave_platform(jump=True)
             self.movement.advance(
-                seconds, 0 if self.state.paused else self.behavior.speed, screens
+                seconds,
+                self.behavior.speed if roaming else 0,
+                screens,
+                self.surfaces,
+                roam_windows=self.roam_windows and roaming,
             )
             if self.movement.falling:
                 state = "falling"
+            elif self.movement.platform is not None:
+                state = (
+                    self.behavior.state
+                    if abs(self.movement.velocity_x) > 5 and roaming
+                    else "sitting_on_window"
+                )
             elif self.movement.landing:
                 state = "landing"
             else:
-                if self.state.paused:
+                if not roaming:
                     self.behavior.advance(seconds, 0)
                 state = self.behavior.state
         self.place()
         compression = 0.08 * self.movement.landing / self.movement.preset.landing
         if animations_paused:
             self.overlay.set_compression(0)
+            frame = self.overlay.frame
+            foot = self.animation.loader.foot_ratio(frame) if self.align_feet else 1.0
+            self.overlay.present(frame, self.overlay.flipped, foot)
             return
         self.overlay.set_compression(compression)
-        self.overlay.present(
-            *self.animation.frame(state, seconds, self.movement.facing)
-        )
+        frame, flipped = self.animation.frame(state, seconds, self.movement.facing)
+        foot = self.animation.loader.foot_ratio(frame) if self.align_feet else 1.0
+        self.overlay.present(frame, flipped, foot)
 
 
 class PetManager(QObject):
@@ -142,6 +182,11 @@ class PetManager(QObject):
         self.power_saving = False
         self.animations_paused = False
         self.fall_preset = PRESETS["slow"]
+        self.window_manager = WindowManager(read_windows)
+        self.use_windows = False
+        self.roam_windows = True
+        self.throw_multiplier = 1.0
+        self.elasticity = 0.16
         self.screens = available_screens()
         self.last_tick = monotonic()
         self.timer = QTimer(self, interval=40, timerType=Qt.TimerType.PreciseTimer)
@@ -160,10 +205,12 @@ class PetManager(QObject):
 
     def refresh_screens(self, *_):
         self.screens = available_screens()
+        self.window_manager.clear()
         if self.screens:
             for pet in self.instances.values():
-                pet.movement.release(self.screens)
-                pet.place()
+                if pet.movement.platform is None:
+                    pet.movement.release(self.screens)
+                    pet.place()
 
     def add(
         self, definition: PetDefinition, state: PetState | None = None, size: int = 128
@@ -182,8 +229,13 @@ class PetManager(QObject):
             state = PetState(definition.id, round(movement.x), round(movement.y), size)
         instance = PetInstance(definition, state, self.loader)
         instance.movement.preset = self.fall_preset
+        self.configure_instance(instance)
+        if self.use_windows and not (self.fullscreen or self.hidden or state.hidden):
+            instance.surfaces = self.window_manager.snapshot()
         if self.screens:
-            instance.movement.release(self.screens)
+            instance.movement.release(self.screens, surfaces=instance.surfaces)
+            if state.pinned and instance.movement.platform is None:
+                instance.movement.falling = False
         instance.place()
         self.instances[state.id] = instance
         instance.overlay.released.connect(self.overlay_released)
@@ -230,12 +282,43 @@ class PetManager(QObject):
         seconds = min(now - self.last_tick, 0.25)
         self.last_tick = now
         if self.screens:
+            surfaces = self.window_manager.snapshot(now) if self.use_windows else ()
             for pet in self.instances.values():
                 if pet.overlay.isVisible():
+                    pet.surfaces = surfaces
                     pet.tick(
                         seconds, self.frequency, self.screens, self.animations_paused
                     )
         self.reschedule()
+
+    def configure_instance(self, pet: PetInstance):
+        pet.throw_multiplier = self.throw_multiplier
+        pet.movement.elasticity = self.elasticity
+        pet.align_feet = self.use_windows
+        pet.roam_windows = self.roam_windows
+        if not self.use_windows:
+            pet.surfaces = ()
+            pet.movement.leave_platform()
+
+    def configure_physics(
+        self,
+        advanced: bool,
+        multiplier: float,
+        elasticity: float,
+        use_windows: bool,
+        roam_windows: bool,
+    ):
+        self.throw_multiplier = multiplier if advanced else 0.0
+        self.elasticity = elasticity if advanced else 0.0
+        self.use_windows = advanced and use_windows
+        self.roam_windows = roam_windows
+        if not self.use_windows:
+            self.window_manager.clear()
+        for pet in self.instances.values():
+            self.configure_instance(pet)
+            if not advanced and pet.movement.falling:
+                pet.movement.velocity_x = 0
+                pet.movement.velocity_y = max(0, pet.movement.velocity_y)
 
     def set_power_saving(self, enabled: bool):
         self.power_saving = enabled

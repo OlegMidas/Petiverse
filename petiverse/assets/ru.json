@@ -158,5 +158,12 @@
   "Pause all animations": "Приостановить все анимации",
   "Start tutorial": "Запустить обучение",
   "Disable click-through": "Выключить сквозные клики",
-  "Enable click-through": "Включить сквозные клики"
+  "Enable click-through": "Включить сквозные клики",
+  "Pet physics": "Физика питомцев",
+  "Throw and window physics": "Броски и физика окон",
+  "Turn off to restore vertical dropping without window platforms.": "Выключите, чтобы вернуть вертикальное падение и отключить платформы окон.",
+  "Throw strength": "Сила броска",
+  "Collision bounce": "Упругость столкновений",
+  "Use window tops as platforms": "Использовать верхние границы окон",
+  "Roam and jump from windows": "Разрешить прогулки и прыжки с окон"
 }
