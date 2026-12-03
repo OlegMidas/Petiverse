@@ -38,6 +38,7 @@ class Preferences:
 class LibraryOptions:
     size: int
     activity: int = 100
+    favorite: bool = False
 
 
 @dataclass
@@ -112,6 +113,7 @@ class SettingsManager:
                     options[pet_id] = LibraryOptions(
                         integer(values.get("size"), defaults.default_size, 48, 384),
                         integer(values.get("activity"), 100, 0, 200),
+                        flag(values.get("favorite")),
                     )
         pets, seen = [], set()
         saved_pets = raw.get("pets")

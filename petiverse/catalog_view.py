@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .collection import collection_name, collection_terms
 from .sprites import AnimationEngine
 
 PAGE_SIZE = 35
@@ -160,10 +161,12 @@ class CatalogView(QWidget):
         self.filter_entries()
 
     def title(self, pet):
-        return pet.name
+        return collection_name(
+            self.owner.profile.preferences.language, pet.slug, pet.name, catalog=True
+        )
 
     def query_text(self, pet):
-        return f"{self.title(pet)} {pet.name} {pet.slug} {pet.author}".casefold()
+        return f"{self.title(pet)} {pet.name} {pet.slug} {pet.author} {collection_terms(pet.slug)}".casefold()
 
     def filter_entries(self):
         query = self.search.text().casefold().split()

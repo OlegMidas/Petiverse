@@ -108,5 +108,20 @@
   "Showing the saved catalog.": "Showing the saved catalog.",
   "Petdex is unavailable. Try refreshing.": "Petdex is unavailable. Try refreshing.",
   "Pet installed.": "Pet installed.",
-  "Installation failed. Try again.": "Installation failed. Try again."
+  "Installation failed. Try again.": "Installation failed. Try again.",
+  "Favorites": "Favorites",
+  "Keep your favorite companions together.": "Keep your favorite companions together.",
+  "Starter collection": "Starter collection",
+  "Install your favorite characters together or one by one.": "Install your favorite characters together or one by one.",
+  "No favorites yet": "No favorites yet",
+  "Mark a pet as a favorite in your library.": "Mark a pet as a favorite in your library.",
+  "Remove from favorites": "Remove from favorites",
+  "Add to favorites": "Add to favorites",
+  "Install all": "Install all",
+  "Installed packages %v / %m": "Installed packages %v / %m",
+  "Package not found": "Package not found",
+  "Could not install: {names}. Try again.": "Could not install: {names}. Try again.",
+  "Death Note": "Death Note",
+  "Hunter × Hunter": "Hunter × Hunter",
+  "Chainsaw Man": "Chainsaw Man"
 }

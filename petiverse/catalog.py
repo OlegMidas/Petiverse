@@ -52,14 +52,14 @@ class CatalogPet:
     version: int
 
 
-def trusted_url(url, base=None):
+def trusted_url(url, base=None, *, host=HOST):
     if not isinstance(url, str) or len(url) > 2048 or any(ord(c) <= 32 for c in url):
         raise ValueError("Invalid Petdex URL")
     target = urljoin(base.rstrip("/") + "/", url) if base else url
     parts = urlsplit(target)
     if (
         parts.scheme != "https"
-        or parts.netloc != HOST
+        or parts.netloc != host
         or (parts.path and not parts.path.startswith("/"))
         or parts.fragment
     ):
@@ -68,18 +68,21 @@ def trusted_url(url, base=None):
 
 
 class PetdexRedirects(HTTPRedirectHandler):
+    def __init__(self, host):
+        self.host = host
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return super().redirect_request(
-            req, fp, code, msg, headers, trusted_url(newurl)
+            req, fp, code, msg, headers, trusted_url(newurl, host=self.host)
         )
 
 
-def fetch(url, limit):
+def fetch(url, limit, *, host=HOST):
     request = Request(
-        trusted_url(url),
+        trusted_url(url, host=host),
         headers={"User-Agent": "Petiverse/0.2", "Accept-Encoding": "identity"},
     )
-    opener = build_opener(ProxyHandler(), PetdexRedirects())
+    opener = build_opener(ProxyHandler(), PetdexRedirects(host))
     deadline = monotonic() + 35
     try:
         return fetch_response(opener, request, limit, deadline)

@@ -1,0 +1,10 @@
+[
+  {"key":"ryuk-2","ru":"Рюк","en":"Ryuk","series":"Death Note","aliases":["Рюук","Ryūku"],"zip":"https://pets.ydb-qdrant.tech/api/assets/asset_1cd31ec6e3304a55b048ff/pet.zip","source":"https://pets.ydb-qdrant.tech/pets/ryuk-2"},
+  {"key":"lawliet","ru":"Эл","en":"L Lawliet","series":"Death Note","aliases":["Л","L","Ryuzaki","Эл Лоулайт"],"slug":"lawliet"},
+  {"key":"killua","ru":"Киллуа Золдик","en":"Killua Zoldyck","series":"Hunter × Hunter","aliases":["Киллуа","Killua"],"slug":"killua","alternates":["killua-2"]},
+  {"key":"gon","ru":"Гон Фрикс","en":"Gon Freecss","series":"Hunter × Hunter","aliases":["Гон","Gon"],"slug":"gon","alternates":["gon-freecss"]},
+  {"key":"kurapika","ru":"Курапика","en":"Kurapika","series":"Hunter × Hunter","aliases":[],"slug":"kurapika"},
+  {"key":"pochita","ru":"Почита","en":"Pochita","series":"Chainsaw Man","aliases":[],"slug":"pochita","alternates":["pochita-mini"]},
+  {"key":"aki-hayakawa","ru":"Аки Хаякава","en":"Aki Hayakawa","series":"Chainsaw Man","aliases":["Аки","Aki"]},
+  {"key":"angel-devil","ru":"Ангел","en":"Angel Devil","series":"Chainsaw Man","aliases":["Ангел-Дьявол","Tenshi no Akuma"]}
+]

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from .catalog import CatalogRepository
 from .catalog_view import CatalogView
+from .collection import COLLECTION, CollectionJob, collection_name
 from .i18n import import_error, translate
 from .importer import ImportManager, ImportProblem
 from .pets import BUILTIN, PetManager
@@ -43,6 +45,8 @@ from .theme import is_dark, stylesheet, update_palette
 
 PAGES = {
     "My Pets": "Pick a companion and bring it onto your desktop.",
+    "Favorites": "Keep your favorite companions together.",
+    "Starter collection": "Install your favorite characters together or one by one.",
     "Catalog": "Find and install pets from Petdex.",
     "Active Pets": "Manage each companion on your desktop.",
     "Import": "Add a Codex or PetDex companion to your library.",
@@ -139,6 +143,8 @@ class Dashboard(QWidget):
         self.catalog.installed.connect(self.catalog_installed)
         self.catalog.spawn.connect(self.spawn)
         self.job = None
+        self.collection_job = None
+        self.collection_progress = (0, 0)
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
         self.preview_timer = QTimer(self, interval=100)
@@ -278,8 +284,10 @@ class Dashboard(QWidget):
         body = QVBoxLayout(page)
         body.setContentsMargins(0, 0, 0, 2)
         body.setSpacing(12)
-        if self.page == "My Pets":
+        if self.page in {"My Pets", "Favorites"}:
             self.library_page(body)
+        elif self.page == "Starter collection":
+            self.collection_page(body)
         elif self.page == "Catalog":
             body.addWidget(self.catalog, 1)
             self.catalog.show()
@@ -305,6 +313,28 @@ class Dashboard(QWidget):
             self.definitions.values(),
             key=lambda pet: (pet.id != BUILTIN.id, pet.name.casefold()),
         )
+        if self.page == "Favorites":
+            definitions = [
+                pet
+                for pet in definitions
+                if self.profile.options.get(
+                    pet.id, LibraryOptions(self.profile.preferences.default_size)
+                ).favorite
+            ]
+            if not definitions:
+                body.addWidget(
+                    self.callout(
+                        "No favorites yet",
+                        "Mark a pet as a favorite in your library.",
+                        [
+                            button(
+                                self.tr("Open library"),
+                                lambda: self.open_page("My Pets"),
+                                "Primary",
+                            )
+                        ],
+                    )
+                )
         for definition in definitions:
             card = panel()
             row = QHBoxLayout(card)
@@ -322,7 +352,7 @@ class Dashboard(QWidget):
             row.addWidget(well)
             content = QVBoxLayout()
             content.setSpacing(6)
-            name = label(definition.name, "PetName", True)
+            name = label(self.pet_name(definition), "PetName", True)
             content.addWidget(name)
             content.addWidget(
                 label(
@@ -334,6 +364,15 @@ class Dashboard(QWidget):
                     "Muted",
                 )
             )
+            copies = [
+                pet
+                for pet in self.manager.instances.values()
+                if pet.state.pet_id == definition.id
+            ]
+            if copies:
+                content.addWidget(
+                    label(self.tr("{count} active", count=len(copies)), "Muted")
+                )
             content.addSpacing(3)
             options = self.profile.options.get(
                 definition.id, LibraryOptions(self.profile.preferences.default_size)
@@ -358,6 +397,28 @@ class Dashboard(QWidget):
                     "Primary",
                 )
             )
+            favorite = button(
+                "★" if options.favorite else "☆",
+                lambda _, key=definition.id: self.favorite(key),
+                "Quiet",
+            )
+            favorite_title = self.tr(
+                "Remove from favorites" if options.favorite else "Add to favorites"
+            )
+            favorite.setToolTip(favorite_title)
+            favorite.setAccessibleName(favorite_title)
+            actions.addWidget(favorite)
+            if copies:
+                show = all(pet.state.hidden for pet in copies)
+                actions.addWidget(
+                    button(
+                        self.tr("Show" if show else "Hide"),
+                        lambda _, items=copies, hidden=not show: self.hide_copies(
+                            items, hidden
+                        ),
+                        "Quiet",
+                    )
+                )
             if definition.id != BUILTIN.id:
                 remove = button(
                     self.tr("Remove"),
@@ -371,6 +432,98 @@ class Dashboard(QWidget):
             content.addLayout(actions)
             row.addLayout(content, 1)
             body.addWidget(card)
+
+    def pet_name(self, definition):
+        return collection_name(
+            self.profile.preferences.language, definition.catalog_slug, definition.name
+        )
+
+    def favorite(self, pet_id):
+        options = self.profile.options.setdefault(
+            pet_id, LibraryOptions(self.profile.preferences.default_size)
+        )
+        self.set_option(pet_id, "favorite", not options.favorite)
+        self.refresh()
+
+    def hide_copies(self, copies, hidden):
+        for pet in copies:
+            pet.state.hidden = hidden
+        self.manager.apply_visibility()
+        self.save_requested.emit()
+        self.refresh()
+
+    def collection_page(self, body):
+        installed = {pet.catalog_slug for pet in self.definitions.values()}
+        pending = [
+            item
+            for item in COLLECTION
+            if (item.get("slug") or item.get("zip")) and item["key"] not in installed
+        ]
+        action = button(
+            self.tr("Install all"), lambda: self.start_collection(pending), "Primary"
+        )
+        action.setEnabled(bool(pending and self.collection_job is None))
+        box = panel()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(15, 12, 15, 12)
+        layout.addWidget(action, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.collection_bar = QProgressBar()
+        self.collection_bar.setFormat(self.tr("Installed packages %v / %m"))
+        self.collection_bar.setVisible(self.collection_job is not None)
+        count, total = self.collection_progress
+        self.collection_bar.setRange(0, total)
+        self.collection_bar.setValue(count)
+        layout.addWidget(self.collection_bar)
+        body.addWidget(box)
+        language = self.profile.preferences.language
+        for item in COLLECTION:
+            card = panel()
+            row = QHBoxLayout(card)
+            row.setContentsMargins(13, 9, 13, 9)
+            row.addWidget(label(item[language], "Field"), 1)
+            row.addWidget(label(self.tr(item["series"]), "Muted"))
+            if item["key"] in installed:
+                row.addWidget(label(self.tr("Installed"), "Muted"))
+            elif item.get("slug") or item.get("zip"):
+                install = button(
+                    self.tr("Install"),
+                    lambda _, entry=item: self.start_collection([entry]),
+                )
+                install.setEnabled(self.collection_job is None)
+                row.addWidget(install)
+            else:
+                row.addWidget(label(self.tr("Package not found"), "Muted"))
+            body.addWidget(card)
+
+    def start_collection(self, items):
+        if self.collection_job is not None or not items:
+            return
+        job = CollectionJob(self.catalog.repository, items)
+        self.collection_job = job
+        self.collection_progress = (0, len(items))
+        job.signals.progress.connect(self.update_collection_progress)
+        job.signals.completed.connect(self.collection_finished)
+        self.pool.start(job)
+        self.set_status("Installing pets…")
+        self.refresh()
+
+    def update_collection_progress(self, count, total):
+        self.collection_progress = (count, total)
+        if self.page == "Starter collection":
+            self.collection_bar.setValue(count)
+
+    def collection_finished(self, installed, failures):
+        self.collection_job = None
+        for definition in installed:
+            self.definitions[definition.id] = definition
+        self.refresh()
+        if failures:
+            names = ", ".join(
+                item[self.profile.preferences.language] for item in failures
+            )
+            self.set_status("Could not install: {names}. Try again.", {"names": names})
+        else:
+            self.set_status("Imported {count} pet(s).", {"count": len(installed)})
 
     def pet_fields(self, row, size, activity, resize, adjust):
         for caption, value, low, high, suffix, callback in (
@@ -406,7 +559,9 @@ class Dashboard(QWidget):
             layout = QVBoxLayout(card)
             layout.setContentsMargins(16, 13, 16, 13)
             title_row = QHBoxLayout()
-            title_row.addWidget(label(instance.definition.name, "PetName", True), 1)
+            title_row.addWidget(
+                label(self.pet_name(instance.definition), "PetName", True), 1
+            )
             hidden = state.hidden or self.manager.hidden
             caption = (
                 "Hidden"
@@ -597,7 +752,7 @@ class Dashboard(QWidget):
         dialog.setText(
             self.tr(
                 "Remove {name} from the library and desktop?",
-                name=self.definitions[pet_id].name,
+                name=self.pet_name(self.definitions[pet_id]),
             )
         )
         confirm = dialog.addButton(

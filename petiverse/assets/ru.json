@@ -108,5 +108,20 @@
   "Showing the saved catalog.": "Показан сохранённый каталог.",
   "Petdex is unavailable. Try refreshing.": "Petdex недоступен. Попробуйте обновить каталог.",
   "Pet installed.": "Питомец установлен.",
-  "Installation failed. Try again.": "Не удалось установить питомца. Попробуйте снова."
+  "Installation failed. Try again.": "Не удалось установить питомца. Попробуйте снова.",
+  "Favorites": "Избранное",
+  "Keep your favorite companions together.": "Любимые питомцы в одном месте.",
+  "Starter collection": "Стартовая коллекция",
+  "Install your favorite characters together or one by one.": "Установите любимых персонажей вместе или по одному.",
+  "No favorites yet": "Избранное пока пусто",
+  "Mark a pet as a favorite in your library.": "Отметьте питомца звёздочкой в библиотеке.",
+  "Remove from favorites": "Убрать из избранного",
+  "Add to favorites": "Добавить в избранное",
+  "Install all": "Установить всех",
+  "Installed packages %v / %m": "Обработано пакетов %v из %m",
+  "Package not found": "Пакет не найден",
+  "Could not install: {names}. Try again.": "Не удалось установить: {names}. Попробуйте снова.",
+  "Death Note": "Тетрадь смерти",
+  "Hunter × Hunter": "Охотник × Охотник",
+  "Chainsaw Man": "Человек-бензопила"
 }
