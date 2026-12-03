@@ -6,12 +6,18 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      live_windows_apps:
+        description: Run only the opt-in checks with Edge and Explorer
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   windows:
+    if: inputs.live_windows_apps != true
     runs-on: windows-2022
     timeout-minutes: 25
     steps:
@@ -64,3 +70,20 @@ jobs:
           name: Petiverse-Windows-x64-v0.2.3
           path: dist/Petiverse/
           if-no-files-found: error
+
+  live-windows-apps:
+    if: inputs.live_windows_apps == true
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - run: python -m pip install -r packaging/requirements-build.txt -e ".[dev,qa]"
+      - name: Check Edge and Explorer windows
+        env:
+          QT_QPA_PLATFORM: windows
+          PETIVERSE_TEST_WINDOWS_APPS: '1'
+        run: python -m pytest -v -rs tests/test_live_windows_apps.py
