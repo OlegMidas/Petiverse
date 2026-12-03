@@ -79,7 +79,17 @@ def test_live_application_window(kind, qapp, qtbot, tmp_path):
 
         user.ShowWindow(hwnd, 9)  # SW_RESTORE
         assert user.SetWindowPos(hwnd, 0, 70, 230, 760, 420, 0x0040)
-        qtbot.waitUntil(lambda: bool(surfaces()), timeout=4000)
+        try:
+            qtbot.waitUntil(lambda: bool(surfaces()), timeout=4000)
+        except TimeoutError:
+            windows = []
+            for window in geometry.windows():
+                name = create_unicode_buffer(256)
+                user.GetClassNameW(window.identity[0], name, len(name))
+                windows.append((window.identity, name.value, window.bounds))
+            pytest.fail(
+                f"No visible top edge for {kind} HWND {hwnd}: {windows!r}, {geometry.monitors()!r}"
+            )
         edge = max(surfaces(), key=lambda top: top.right - top.left)
         screens = available_screens()
         pet = MovementEngine((edge.left + edge.right) / 2 - 32, edge.y - 68, 64)
