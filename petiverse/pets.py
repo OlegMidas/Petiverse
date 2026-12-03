@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from random import Random
 from time import monotonic
@@ -38,6 +39,7 @@ class PetState:
     pinned: bool = False
     paused: bool = False
     mouse_ignored: bool = False
+    window_rest: bool = False
 
 
 class PetInstance:
@@ -47,6 +49,8 @@ class PetInstance:
         self.definition = definition
         self.throw_multiplier = 1.0
         self.surfaces: tuple[WindowSurface, ...] = ()
+        self.read_drop_surfaces: Callable[[], tuple[WindowSurface, ...]] | None = None
+        self.settle_on_window = False
         self.roam_windows = True
         self.align_feet = False
         self.state = state
@@ -63,7 +67,9 @@ class PetInstance:
         self.behavior.since_interaction = 0
 
     def drag(self, position: QPoint):
-        self.movement.platform = None
+        self.movement.sitting = None
+        self.state.window_rest = False
+        self.settle_on_window = False
         self.movement.x, self.movement.y = position.x(), position.y()
         screens = available_screens()
         if screens:
@@ -75,14 +81,25 @@ class PetInstance:
     def release(self, moved: bool, *, with_throw=True):
         screens = available_screens()
         if screens and moved:
+            if with_throw and self.read_drop_surfaces is not None:
+                self.surfaces = self.read_drop_surfaces()
             vx, vy = self.overlay.release_velocity if with_throw else (0, 0)
-            self.movement.release(
-                screens,
-                velocity=(vx * self.throw_multiplier, vy * self.throw_multiplier),
-                surfaces=self.surfaces,
+            velocity = (vx * self.throw_multiplier, vy * self.throw_multiplier)
+            self.settle_on_window = (
+                self.align_feet and with_throw and all(abs(v) < 35 for v in velocity)
             )
+            self.movement.release(screens, velocity=velocity, surfaces=self.surfaces)
+            self.update_window_rest()
+            self.place()
         else:
             self.behavior.react()
+
+    def update_window_rest(self):
+        if self.settle_on_window and self.movement.platform is not None:
+            self.state.window_rest = True
+            self.settle_on_window = False
+        elif not self.movement.falling:
+            self.settle_on_window = False
 
     def resize(self, size: int, screens):
         self.movement.y += self.movement.size - size
@@ -113,13 +130,13 @@ class PetInstance:
             state = self.behavior.state
         else:
             roaming = not (self.state.pinned or self.state.paused)
+            roam_support = self.roam_windows and roaming and not self.state.window_rest
             previous = self.behavior.state
             if roaming and not (self.movement.falling or self.movement.landing):
                 self.behavior.advance(seconds, frequency * self.state.activity / 100)
             if (
                 self.movement.platform is not None
-                and self.roam_windows
-                and roaming
+                and roam_support
                 and previous != "playing"
                 and self.behavior.state == "playing"
             ):
@@ -134,8 +151,9 @@ class PetInstance:
                 self.behavior.speed if roaming else 0,
                 screens,
                 self.surfaces,
-                roam_windows=self.roam_windows and roaming,
+                roam_windows=roam_support,
             )
+            self.update_window_rest()
             if self.movement.falling:
                 state = "falling"
             elif self.movement.platform is not None:
@@ -230,6 +248,7 @@ class PetManager(QObject):
         instance = PetInstance(definition, state, self.loader)
         instance.movement.preset = self.fall_preset
         self.configure_instance(instance)
+        instance.read_drop_surfaces = self.drop_surfaces
         if self.use_windows and not (self.fullscreen or self.hidden or state.hidden):
             instance.surfaces = self.window_manager.snapshot()
         if self.screens:
@@ -290,6 +309,9 @@ class PetManager(QObject):
                         seconds, self.frequency, self.screens, self.animations_paused
                     )
         self.reschedule()
+
+    def drop_surfaces(self) -> tuple[WindowSurface, ...]:
+        return self.window_manager.snapshot(fresh=True) if self.use_windows else ()
 
     def configure_instance(self, pet: PetInstance):
         pet.throw_multiplier = self.throw_multiplier

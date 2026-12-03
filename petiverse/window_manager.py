@@ -93,9 +93,11 @@ class WindowManager:
         self.surfaces: tuple[WindowSurface, ...] = ()
         self.updated = float("-inf")
 
-    def snapshot(self, now: float | None = None) -> tuple[WindowSurface, ...]:
+    def snapshot(
+        self, now: float | None = None, *, fresh: bool = False
+    ) -> tuple[WindowSurface, ...]:
         timestamp = monotonic() if now is None else now
-        if timestamp - self.updated >= self.interval:
+        if fresh or timestamp - self.updated >= self.interval:
             self.surfaces = self.read()
             self.updated = timestamp
         return self.surfaces

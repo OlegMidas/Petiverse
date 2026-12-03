@@ -127,6 +127,17 @@ class NativeGeometry:
         result = []
         for info in native:
             screen = by_name.get(info.device.casefold())
+            if screen is None:
+                # Qt on Windows preserves the physical origins of the virtual desktop.
+                # Device names can differ on remote or virtual display adapters.
+                matching = [
+                    item
+                    for item in screens
+                    if item.geometry().x() == info.monitor.left
+                    and item.geometry().y() == info.monitor.top
+                ]
+                if len(matching) == 1:
+                    screen = matching[0]
             if screen is None and len(screens) == len(native) == 1:
                 screen = screens[0]
             if screen is None:

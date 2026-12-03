@@ -20,6 +20,13 @@ def show_desktop_menu(view, instance, position):
         t("Allow roaming" if state.pinned else "Pin in place"),
         lambda: view.set_instance_flag(instance, "pinned", not state.pinned),
     )
+    if instance.movement.platform is not None:
+        menu.addAction(
+            t("Allow walking on window" if state.window_rest else "Sit on window"),
+            lambda: view.set_instance_flag(
+                instance, "window_rest", not state.window_rest
+            ),
+        )
     menu.addAction(t("Change size"), lambda: resize_dialog(view, instance))
     menu.addSeparator()
     menu.addAction(

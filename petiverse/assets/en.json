@@ -165,5 +165,7 @@
   "Throw strength": "Throw strength",
   "Collision bounce": "Collision bounce",
   "Use window tops as platforms": "Use window tops as platforms",
-  "Roam and jump from windows": "Roam and jump from windows"
+  "Roam and jump from windows": "Roam and jump from windows",
+  "Sit on window": "Sit on window",
+  "Allow walking on window": "Allow walking on window"
 }

@@ -165,5 +165,7 @@
   "Throw strength": "Сила броска",
   "Collision bounce": "Упругость столкновений",
   "Use window tops as platforms": "Использовать верхние границы окон",
-  "Roam and jump from windows": "Разрешить прогулки и прыжки с окон"
+  "Roam and jump from windows": "Разрешить прогулки и прыжки с окон",
+  "Sit on window": "Сидеть на окне",
+  "Allow walking on window": "Разрешить прогулку по окну"
 }

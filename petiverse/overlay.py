@@ -141,6 +141,10 @@ class DesktopOverlay(QWidget):
             now = monotonic()
             self.throw_sampler.record(event.globalPosition(), now)
             self.release_velocity = self.throw_sampler.velocity(now)
+            point = event.globalPosition().toPoint()
+            self.moved |= (point - self.start).manhattanLength() >= 4
+            if self.moved and not self.pinned:
+                self.dragged.emit(point - self.offset)
             self.offset = None
             self.released.emit(self.moved and not self.pinned)
         elif event.button() == Qt.MouseButton.RightButton:

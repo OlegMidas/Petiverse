@@ -24,6 +24,16 @@ PRESETS = {
 }
 
 
+@dataclass(frozen=True)
+class SittingOnWindow:
+    surface: WindowSurface
+    offset_x: float
+
+    @property
+    def hwnd(self) -> int:
+        return self.surface.identity[0]
+
+
 @dataclass
 class MovementEngine:
     x: float
@@ -36,8 +46,12 @@ class MovementEngine:
     landing: float = 0
     preset: FallPreset = PRESETS["slow"]
     elasticity: float = 0.16
-    platform: WindowSurface | None = None
+    sitting: SittingOnWindow | None = None
     ignored_window: WindowId | None = None
+
+    @property
+    def platform(self) -> WindowSurface | None:
+        return self.sitting.surface if self.sitting is not None else None
 
     def screen_for(self, screens: list[QRect], point: QPoint | None = None) -> QRect:
         center = (
@@ -101,7 +115,7 @@ class MovementEngine:
         surfaces: tuple[WindowSurface, ...] = (),
     ):
         screen = self.constrain(screens, point)
-        self.platform = None
+        self.sitting = None
         self.ignored_window = None
         vx, vy = velocity
         if self.y >= self.bounds(screen)[1] and vy >= 0 and abs(vx) >= 85:
@@ -121,7 +135,7 @@ class MovementEngine:
                 if screen.top() + self.size
                 <= surface.y
                 <= self.bounds(screen)[1] + self.size
-                and abs(surface.y - self.y - self.size) <= 12
+                and -0.5 <= surface.y - self.y - self.size <= 12
                 and surface.contains(self.x + self.size / 2)
             ]
             if candidates:
@@ -176,12 +190,18 @@ class MovementEngine:
         travel += self.velocity_x * (seconds - ramp)
         attempted = self.x + travel
         self.x = min(max(attempted, screen.left()), right)
-        if self.platform is not None:
-            if not self.platform.contains(self.x + self.size / 2):
+        if self.sitting is not None:
+            if not self.sitting.surface.contains(self.x + self.size / 2):
                 self.leave_platform()
-            elif attempted != self.x and speed:
-                self.facing = -self.facing
-                self.velocity_x = 0
+            else:
+                if travel:
+                    self.sitting = SittingOnWindow(
+                        self.sitting.surface,
+                        self.x + self.size / 2 - self.sitting.surface.window_left,
+                    )
+                if attempted != self.x and speed:
+                    self.facing = -self.facing
+                    self.velocity_x = 0
             return
         if attempted == self.x:
             return
@@ -192,40 +212,41 @@ class MovementEngine:
     def follow_platform(
         self, screens: list[QRect], surfaces: tuple[WindowSurface, ...]
     ):
-        old = self.platform
-        if old is None:
+        seat = self.sitting
+        if seat is None:
             return
         options = []
         for surface in surfaces:
-            if surface.identity != old.identity:
+            if surface.identity != seat.surface.identity:
                 continue
-            target = self.x + self.size / 2 + surface.window_left - old.window_left
+            target = surface.window_left + seat.offset_x
             center = min(max(target, surface.window_left + 1), surface.window_right - 1)
-            if not surface.contains(center):
-                continue
-            top_left = QPoint(
-                round(center - self.size / 2), round(surface.y - self.size)
-            )
-            screen = self.screen_for(
-                screens, top_left + QPoint(self.size // 2, self.size // 2)
-            )
+            # Find the screen carrying this visible segment before clamping the seat.
+            # A seat outside that screen must not be projected into a different segment
+            # if it is merely covered by a foreground window.
+            edge_center = (surface.left + surface.right) / 2
+            reference = QPoint(round(edge_center), round(surface.y - self.size / 2))
+            screen = self.screen_for(screens, reference)
             right, floor = self.bounds(screen)
             x = min(max(center - self.size / 2, screen.left()), right)
             if screen.top() <= surface.y - self.size <= floor and surface.contains(
                 x + self.size / 2
             ):
-                options.append((abs(x - self.x), abs(surface.y - old.y), x, surface))
+                options.append(
+                    (abs(x + self.size / 2 - target), abs(x - self.x), x, surface)
+                )
         if not options:
             self.leave_platform()
             return
-        _, _, self.x, self.platform = min(options, key=lambda item: item[:2])
-        self.y = self.platform.y - self.size
+        _, _, self.x, surface = min(options, key=lambda item: item[:2])
+        self.sitting = SittingOnWindow(surface, seat.offset_x)
+        self.y = surface.y - self.size
 
     def leave_platform(self, *, jump: bool = False):
         if self.platform is None:
             return
         self.ignored_window = self.platform.identity
-        self.platform = None
+        self.sitting = None
         self.landing = 0
         self.falling = True
         self.velocity_y = -85 if jump else 0
@@ -234,7 +255,9 @@ class MovementEngine:
 
     def land_on(self, surface: WindowSurface):
         self.y = surface.y - self.size
-        self.platform = surface
+        self.sitting = SittingOnWindow(
+            surface, self.x + self.size / 2 - surface.window_left
+        )
         self.ignored_window = None
         self.falling = False
         self.velocity_x = self.velocity_y = 0

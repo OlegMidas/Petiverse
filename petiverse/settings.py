@@ -166,6 +166,7 @@ class SettingsManager:
                         flag(item.get("pinned")),
                         flag(item.get("paused")),
                         flag(item.get("mouse_ignored")),
+                        flag(item.get("window_rest")),
                     )
                 )
         return Profile(defaults, options, pets)
