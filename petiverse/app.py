@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QLocale, QLockFile, QStandardPaths, QTimer, QUrl
 from PySide6.QtMultimedia import QSoundEffect
@@ -24,13 +25,21 @@ class Application:
             installed, errors = self.importer.scan()
         except OSError:
             installed, errors = [], ["library"]
-        self.definitions = {definition.id: definition for definition in [BUILTIN, *installed]}
+        self.definitions = {
+            definition.id: definition for definition in [BUILTIN, *installed]
+        }
         self.manager = PetManager(app)
         self.dashboard = Dashboard(
-            self.profile, self.definitions, self.manager, self.importer,
-            QSystemTrayIcon.isSystemTrayAvailable(), WINDOWS,
+            self.profile,
+            self.definitions,
+            self.manager,
+            self.importer,
+            QSystemTrayIcon.isSystemTrayAvailable(),
+            WINDOWS,
         )
-        self.tray = TrayController(self.dashboard, self.toggle_visibility, app.quit, app)
+        self.tray = TrayController(
+            self.dashboard, self.toggle_visibility, app.quit, app
+        )
         self.fullscreen_timer = QTimer(app, interval=750)
         self.fullscreen_timer.timeout.connect(self.update_fullscreen)
         self.autosave_timer = QTimer(app, interval=12_000)
@@ -52,7 +61,9 @@ class Application:
         if errors:
             self.dashboard.set_status("Some library entries could not be loaded.")
         if self.settings.warning:
-            self.dashboard.set_status("Settings were unreadable. Default values were restored.")
+            self.dashboard.set_status(
+                "Settings were unreadable. Default values were restored."
+            )
         if self.profile.first_run:
             self.save()
 
@@ -122,21 +133,70 @@ class Application:
         self.manager.close()
 
 
+def smoke_test(app):
+    """Exercise the frozen runtime and packaged assets with temporary settings."""
+    import json
+
+    from PIL import Image, ImageDraw
+
+    with TemporaryDirectory(prefix="petiverse-smoke-") as folder:
+        root = Path(folder)
+        controller = Application(app, SettingsManager(root / "profile"))
+        controller.dashboard.show()
+        source = root / "sample"
+        source.mkdir()
+        sheet = Image.new("RGBA", (1536, 1872))
+        ImageDraw.Draw(sheet).ellipse((30, 60, 140, 180), fill="#e68b54")
+        sheet.save(source / "spritesheet.webp", lossless=True)
+        (source / "pet.json").write_text(
+            json.dumps(
+                {
+                    "displayName": "Smoke test",
+                    "spritesheetPath": "spritesheet.webp",
+                }
+            ),
+            encoding="utf-8",
+        )
+        definition = controller.importer.install(source)
+        instance = controller.manager.add(definition)
+        valid = (
+            len(controller.manager.instances) == 2
+            and not instance.overlay.frame.isNull()
+            and not controller.dashboard.windowIcon().isNull()
+            and (ASSETS / "chime.wav").is_file()
+        )
+        QTimer.singleShot(100, lambda: app.exit(0 if valid else 1))
+        return app.exec()
+
+
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Petiverse")
     app.setApplicationDisplayName("Petiverse")
     app.setStyle("Fusion")
+    if "--smoke-test" in sys.argv:
+        return smoke_test(app)
     language = "ru" if QLocale.system().language() == QLocale.Language.Russian else "en"
-    root = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
+    root = Path(
+        QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.AppLocalDataLocation
+        )
+    )
     try:
         root.mkdir(parents=True, exist_ok=True)
     except OSError:
-        QMessageBox.critical(None, "Petiverse", translate(language, "Could not save settings."))
+        QMessageBox.critical(
+            None, "Petiverse", translate(language, "Could not save settings.")
+        )
         return 1
     lock = QLockFile(str(root / "petiverse.lock"))
+    lock.setStaleLockTime(0)
     if not lock.tryLock(0):
-        QMessageBox.information(None, "Petiverse", translate(language, "Petiverse is already running. Check the system tray."))
+        QMessageBox.information(
+            None,
+            "Petiverse",
+            translate(language, "Petiverse is already running. Check the system tray."),
+        )
         return 0
     controller = Application(app, SettingsManager(root, language))
     app.setQuitOnLastWindowClosed(not controller.dashboard.has_tray)

@@ -66,21 +66,45 @@ RU = {
 }
 
 IMPORT_ERRORS = {
-    "size": ("The package exceeds the size limit.", "Пакет превышает допустимый размер."),
-    "path": ("The package contains an invalid file path.", "Пакет содержит недопустимый путь к файлу."),
-    "manifest": ("A single valid pet manifest is required.", "Требуется один корректный манифест питомца."),
-    "missing": ("The manifest or sprite sheet is missing.", "Не найден манифест или файл спрайтов."),
-    "archive": ("The ZIP is damaged or contains unsupported entries.", "Архив повреждён или содержит недопустимые записи."),
-    "dimensions": ("Use a 1536×1872 or 1536×2288 sprite sheet matching its version.",
-                   "Нужен лист спрайтов 1536×1872 или 1536×2288, соответствующий версии."),
-    "image": ("The sprite sheet must be a single PNG or WebP image.",
-              "Лист спрайтов должен быть одним изображением PNG или WebP."),
-    "transparency": ("The sprite sheet needs a transparent background.",
-                     "Для листа спрайтов нужен прозрачный фон."),
+    "size": (
+        "The package exceeds the size limit.",
+        "Пакет превышает допустимый размер.",
+    ),
+    "path": (
+        "The package contains an invalid file path.",
+        "Пакет содержит недопустимый путь к файлу.",
+    ),
+    "manifest": (
+        "A single valid pet manifest is required.",
+        "Требуется один корректный манифест питомца.",
+    ),
+    "missing": (
+        "The manifest or sprite sheet is missing.",
+        "Не найден манифест или файл спрайтов.",
+    ),
+    "archive": (
+        "The ZIP is damaged or contains unsupported entries.",
+        "Архив повреждён или содержит недопустимые записи.",
+    ),
+    "dimensions": (
+        "Use a 1536×1872 or 1536×2288 sprite sheet matching its version.",
+        "Нужен лист спрайтов 1536×1872 или 1536×2288, соответствующий версии.",
+    ),
+    "image": (
+        "The sprite sheet must be a single PNG or WebP image.",
+        "Лист спрайтов должен быть одним изображением PNG или WebP.",
+    ),
+    "transparency": (
+        "The sprite sheet needs a transparent background.",
+        "Для листа спрайтов нужен прозрачный фон.",
+    ),
     "idle": ("The first idle frame is empty.", "Первый кадр ожидания пуст."),
     "type": ("Choose a folder, ZIP or JSON file.", "Выберите папку, ZIP или JSON."),
     "read": ("The package could not be read.", "Не удалось прочитать пакет."),
-    "storage": ("The package could not be saved to the library.", "Не удалось сохранить пакет в библиотеке."),
+    "storage": (
+        "The package could not be saved to the library.",
+        "Не удалось сохранить пакет в библиотеке.",
+    ),
 }
 
 

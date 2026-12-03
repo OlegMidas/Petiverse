@@ -44,7 +44,9 @@ class BehaviorEngine:
 
         if self.remaining > 0:
             return
-        if self.state == "sleeping":
+        if frequency <= 0:
+            self.state = "idle"
+        elif self.state == "sleeping":
             self.since_interaction = 0
             self.state = "idle"
         elif self.since_interaction * self.personality.sleepiness >= 85:

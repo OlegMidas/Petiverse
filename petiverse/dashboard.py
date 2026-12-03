@@ -106,8 +106,15 @@ class Dashboard(QWidget):
     save_requested = Signal()
     visibility_requested = Signal()
 
-    def __init__(self, profile: Profile, definitions: dict, manager: PetManager,
-                 importer: ImportManager, has_tray: bool, windows: bool):
+    def __init__(
+        self,
+        profile: Profile,
+        definitions: dict,
+        manager: PetManager,
+        importer: ImportManager,
+        has_tray: bool,
+        windows: bool,
+    ):
         super().__init__()
         self.setObjectName("Root")
         self.profile, self.definitions, self.manager = profile, definitions, manager
@@ -201,7 +208,9 @@ class Dashboard(QWidget):
     def update_sidebar(self):
         hidden = self.manager.hidden
         self.visibility.setText(self.tr("Show all pets" if hidden else "Hide all pets"))
-        self.counter.setText(self.tr("{count} active", count=len(self.manager.instances)))
+        self.counter.setText(
+            self.tr("{count} active", count=len(self.manager.instances))
+        )
 
     def open_page(self, page):
         self.page = page
@@ -238,7 +247,10 @@ class Dashboard(QWidget):
         self.start_previews()
 
     def library_page(self, body):
-        definitions = sorted(self.definitions.values(), key=lambda pet: (pet.id != BUILTIN.id, pet.name.casefold()))
+        definitions = sorted(
+            self.definitions.values(),
+            key=lambda pet: (pet.id != BUILTIN.id, pet.name.casefold()),
+        )
         for definition in definitions:
             card = panel()
             row = QHBoxLayout(card)
@@ -248,30 +260,58 @@ class Dashboard(QWidget):
             well.setFixedSize(143, 139)
             image = label("")
             image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            image.setFixedSize(107, 107)
             animation = AnimationEngine(definition.sprite, self.manager.loader)
-            self.set_preview(image, animation, 0)
             self.previews.append((image, animation))
             preview_layout = QVBoxLayout(well)
-            preview_layout.addWidget(image)
+            preview_layout.addWidget(image, alignment=Qt.AlignmentFlag.AlignCenter)
             row.addWidget(well)
             content = QVBoxLayout()
             content.setSpacing(6)
             name = label(definition.name, "PetName", True)
             content.addWidget(name)
-            content.addWidget(label(self.tr("Built-in pet" if definition.id == BUILTIN.id else "Imported pet"), "Muted"))
+            content.addWidget(
+                label(
+                    self.tr(
+                        "Built-in pet"
+                        if definition.id == BUILTIN.id
+                        else "Imported pet"
+                    ),
+                    "Muted",
+                )
+            )
             content.addSpacing(3)
-            options = self.profile.options.get(definition.id, LibraryOptions(self.profile.preferences.default_size))
+            options = self.profile.options.get(
+                definition.id, LibraryOptions(self.profile.preferences.default_size)
+            )
             settings = QHBoxLayout()
             settings.setSpacing(9)
-            self.pet_fields(settings, options.size, options.activity,
-                            lambda size, key=definition.id: self.set_option(key, "size", size),
-                            lambda activity, key=definition.id: self.set_option(key, "activity", activity))
+            self.pet_fields(
+                settings,
+                options.size,
+                options.activity,
+                lambda size, key=definition.id: self.set_option(key, "size", size),
+                lambda activity, key=definition.id: self.set_option(
+                    key, "activity", activity
+                ),
+            )
             content.addLayout(settings)
             actions = QHBoxLayout()
-            actions.addWidget(button(self.tr("Add to desktop"),
-                                     lambda _, key=definition.id: self.spawn(key), "Primary"))
+            actions.addWidget(
+                button(
+                    self.tr("Add to desktop"),
+                    lambda _, key=definition.id: self.spawn(key),
+                    "Primary",
+                )
+            )
             if definition.id != BUILTIN.id:
-                actions.addWidget(button(self.tr("Remove"), lambda _, key=definition.id: self.uninstall(key), "Quiet"))
+                remove = button(
+                    self.tr("Remove"),
+                    lambda _, key=definition.id: self.uninstall(key),
+                    "Quiet",
+                )
+                remove.setEnabled(self.job is None)
+                actions.addWidget(remove)
             actions.addStretch()
             content.addSpacing(3)
             content.addLayout(actions)
@@ -292,10 +332,19 @@ class Dashboard(QWidget):
 
     def active_page(self, body):
         if not self.manager.instances:
-            body.addWidget(self.callout(
-                "No active pets", "Choose a pet from your library to get started.",
-                [button(self.tr("Open library"), lambda: self.open_page("My Pets"), "Primary")],
-            ))
+            body.addWidget(
+                self.callout(
+                    "No active pets",
+                    "Choose a pet from your library to get started.",
+                    [
+                        button(
+                            self.tr("Open library"),
+                            lambda: self.open_page("My Pets"),
+                            "Primary",
+                        )
+                    ],
+                )
+            )
             return
         for instance in self.manager.instances.values():
             state = instance.state
@@ -305,16 +354,36 @@ class Dashboard(QWidget):
             title_row = QHBoxLayout()
             title_row.addWidget(label(instance.definition.name, "PetName", True), 1)
             hidden = state.hidden or self.manager.hidden
-            caption = "Hidden" if hidden else "Paused for fullscreen" if self.manager.fullscreen else "On desktop"
+            caption = (
+                "Hidden"
+                if hidden
+                else "Paused for fullscreen"
+                if self.manager.fullscreen
+                else "On desktop"
+            )
             title_row.addWidget(label(self.tr(caption), "Muted"))
-            title_row.addWidget(button(self.tr("Show" if state.hidden else "Hide"),
-                                       lambda _, pet=instance: self.toggle_instance(pet)))
-            title_row.addWidget(button(self.tr("Remove"), lambda _, key=state.id: self.remove_instance(key), "Quiet"))
+            title_row.addWidget(
+                button(
+                    self.tr("Show" if state.hidden else "Hide"),
+                    lambda _, pet=instance: self.toggle_instance(pet),
+                )
+            )
+            title_row.addWidget(
+                button(
+                    self.tr("Remove"),
+                    lambda _, key=state.id: self.remove_instance(key),
+                    "Quiet",
+                )
+            )
             layout.addLayout(title_row)
             controls = QHBoxLayout()
-            self.pet_fields(controls, state.size, state.activity,
-                            lambda size, pet=instance: self.resize_instance(pet, size),
-                            lambda activity, pet=instance: self.adjust_instance(pet, activity))
+            self.pet_fields(
+                controls,
+                state.size,
+                state.activity,
+                lambda size, pet=instance: self.resize_instance(pet, size),
+                lambda activity, pet=instance: self.adjust_instance(pet, activity),
+            )
             layout.addLayout(controls)
             body.addWidget(card)
 
@@ -342,7 +411,14 @@ class Dashboard(QWidget):
         ]
         for action in actions:
             action.setEnabled(self.job is None)
-        body.addWidget(self.callout("Drop a pet package here", "ZIP, JSON or a folder containing pet.json", actions, "DropZone"))
+        body.addWidget(
+            self.callout(
+                "Drop a pet package here",
+                "ZIP, JSON or a folder containing pet.json",
+                actions,
+                "DropZone",
+            )
+        )
 
     def settings_page(self, body):
         preferences = self.profile.preferences
@@ -356,7 +432,9 @@ class Dashboard(QWidget):
         language.addItem("English", "en")
         language.addItem("Русский", "ru")
         language.setCurrentIndex(language.findData(preferences.language))
-        language.currentIndexChanged.connect(lambda _: self.settings_changed.emit("language", language.currentData()))
+        language.currentIndexChanged.connect(
+            lambda _: self.settings_changed.emit("language", language.currentData())
+        )
         caption = label(self.tr("Language"), "Field")
         caption.setBuddy(language)
         grid.addWidget(caption, 1, 0)
@@ -369,53 +447,95 @@ class Dashboard(QWidget):
         )
         for row, (key, caption, low, high, suffix) in enumerate(settings, 2):
             field = label(self.tr(caption), "Field")
-            spin = number(getattr(preferences, key), low, high, suffix,
-                          lambda value, option=key: self.settings_changed.emit(option, value), self.tr(caption))
+            spin = number(
+                getattr(preferences, key),
+                low,
+                high,
+                suffix,
+                lambda value, option=key: self.settings_changed.emit(option, value),
+                self.tr(caption),
+            )
             field.setBuddy(spin)
             grid.addWidget(field, row, 0)
             grid.addWidget(spin, row, 1)
-        grid.addWidget(self.check("autostart", "Start with Windows", self.windows), 6, 0, 1, 2)
+        grid.addWidget(
+            self.check("autostart", "Start with Windows", self.windows), 6, 0, 1, 2
+        )
         body.addWidget(general)
         desktop = panel()
         layout = QVBoxLayout(desktop)
         layout.setContentsMargins(17, 13, 17, 13)
         layout.addWidget(label(self.tr("Desktop behavior"), "SectionTitle"))
         layout.addWidget(self.check("on_top", "Always on top"))
-        layout.addWidget(self.check("click_through", "Click-through", hint="Allow the mouse to pass through every pet."))
-        layout.addWidget(self.check("power_saving", "Power saving", hint="Lower the animation and movement refresh rate."))
-        layout.addWidget(self.check("pause_fullscreen", "Hide during fullscreen apps", self.windows))
+        layout.addWidget(
+            self.check(
+                "click_through",
+                "Click-through",
+                hint="Allow the mouse to pass through every pet.",
+            )
+        )
+        layout.addWidget(
+            self.check(
+                "power_saving",
+                "Power saving",
+                hint="Lower the animation and movement refresh rate.",
+            )
+        )
+        layout.addWidget(
+            self.check("pause_fullscreen", "Hide during fullscreen apps", self.windows)
+        )
         body.addWidget(desktop)
 
     def check(self, key, text, supported=True, hint=""):
         control = QCheckBox(self.tr(text))
-        control.setChecked(getattr(self.profile.preferences, key) if supported else False)
+        control.setChecked(
+            getattr(self.profile.preferences, key) if supported else False
+        )
         control.setEnabled(supported)
         if not supported or hint:
             control.setToolTip(self.tr(hint if supported else "Windows only"))
-        control.toggled.connect(lambda enabled: self.settings_changed.emit(key, enabled))
+        control.toggled.connect(
+            lambda enabled: self.settings_changed.emit(key, enabled)
+        )
         return control
 
     def set_option(self, pet_id, key, value):
-        options = self.profile.options.setdefault(pet_id, LibraryOptions(self.profile.preferences.default_size))
+        options = self.profile.options.setdefault(
+            pet_id, LibraryOptions(self.profile.preferences.default_size)
+        )
         setattr(options, key, value)
         self.save_requested.emit()
 
     def spawn(self, pet_id):
         if len(self.manager.instances) >= self.profile.preferences.limit:
-            self.set_status("The active pet limit is {limit}.", {"limit": self.profile.preferences.limit})
+            self.set_status(
+                "The active pet limit is {limit}.",
+                {"limit": self.profile.preferences.limit},
+            )
             return
-        options = self.profile.options.get(pet_id, LibraryOptions(self.profile.preferences.default_size))
+        options = self.profile.options.get(
+            pet_id, LibraryOptions(self.profile.preferences.default_size)
+        )
         instance = self.manager.add(self.definitions[pet_id], size=options.size)
         instance.state.activity = options.activity
         self.set_status("")
         self.save_requested.emit()
 
     def uninstall(self, pet_id):
+        if self.job is not None:
+            return
         dialog = QMessageBox(self)
         dialog.setWindowTitle("Petiverse")
         dialog.setTextFormat(Qt.TextFormat.PlainText)
-        dialog.setText(self.tr("Remove {name} from the library and desktop?", name=self.definitions[pet_id].name))
-        confirm = dialog.addButton(self.tr("Remove"), QMessageBox.ButtonRole.DestructiveRole)
+        dialog.setText(
+            self.tr(
+                "Remove {name} from the library and desktop?",
+                name=self.definitions[pet_id].name,
+            )
+        )
+        confirm = dialog.addButton(
+            self.tr("Remove"), QMessageBox.ButtonRole.DestructiveRole
+        )
         cancel = dialog.addButton(self.tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
         dialog.setDefaultButton(cancel)
         dialog.exec()
@@ -455,7 +575,9 @@ class Dashboard(QWidget):
         self.save_requested.emit()
 
     def choose_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, self.tr("Choose file"), "", self.tr("Pet packages (*.zip *.json)"))
+        path, _ = QFileDialog.getOpenFileName(
+            self, self.tr("Choose file"), "", self.tr("Pet packages (*.zip *.json)")
+        )
         if path:
             self.import_paths([Path(path)])
 
@@ -476,7 +598,11 @@ class Dashboard(QWidget):
         dialog.setWindowTitle(self.tr("Local Codex pets"))
         dialog.resize(460, 360)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(label(self.tr("Select pets to copy to your Petiverse library."), "Muted", True))
+        layout.addWidget(
+            label(
+                self.tr("Select pets to copy to your Petiverse library."), "Muted", True
+            )
+        )
         listing = QListWidget()
         listing.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         listing.addItems([path.name for path in paths])
@@ -486,11 +612,15 @@ class Dashboard(QWidget):
         actions.addWidget(button(self.tr("Cancel"), dialog.reject))
         execute = button(self.tr("Import selected"), dialog.accept, "Primary")
         execute.setEnabled(False)
-        listing.itemSelectionChanged.connect(lambda: execute.setEnabled(bool(listing.selectedItems())))
+        listing.itemSelectionChanged.connect(
+            lambda: execute.setEnabled(bool(listing.selectedItems()))
+        )
         actions.addWidget(execute)
         layout.addLayout(actions)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.import_paths([paths[listing.row(item)] for item in listing.selectedItems()])
+            self.import_paths(
+                [paths[listing.row(item)] for item in listing.selectedItems()]
+            )
 
     def import_paths(self, sources):
         if self.job is not None:
@@ -507,17 +637,23 @@ class Dashboard(QWidget):
             self.definitions[definition.id] = definition
         self.refresh()
         if results:
-            self.set_status("Imported {count} pet(s).", {"count": len({item.id for item in results})})
+            self.set_status(
+                "Imported {count} pet(s).",
+                {"count": len({item.id for item in results})},
+            )
         elif failures:
             self.set_status("Import failed")
         if failures:
             dialog = QMessageBox(self)
             dialog.setWindowTitle(self.tr("Import failed"))
             dialog.setTextFormat(Qt.TextFormat.PlainText)
-            dialog.setText("\n".join(
-                f"{name} — {import_error(self.profile.preferences.language, reason)}"
-                for name, reason in failures[:10]
-            ) + (f"\n… (+{len(failures) - 10})" if len(failures) > 10 else ""))
+            dialog.setText(
+                "\n".join(
+                    f"{name} — {import_error(self.profile.preferences.language, reason)}"
+                    for name, reason in failures[:10]
+                )
+                + (f"\n… (+{len(failures) - 10})" if len(failures) > 10 else "")
+            )
             dialog.setIcon(QMessageBox.Icon.Warning)
             dialog.finished.connect(dialog.deleteLater)
             dialog.open()
@@ -529,7 +665,11 @@ class Dashboard(QWidget):
 
     def dropEvent(self, event):
         if self.page == "Import" and self.job is None and event.mimeData().hasUrls():
-            paths = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
+            paths = [
+                Path(url.toLocalFile())
+                for url in event.mimeData().urls()
+                if url.isLocalFile()
+            ]
             if paths:
                 self.import_paths(paths)
                 event.acceptProposedAction()
@@ -539,9 +679,14 @@ class Dashboard(QWidget):
         pixmap, _ = animation.frame("idle", delta, 1)
         if image.property("frame") != pixmap.cacheKey():
             image.setProperty("frame", pixmap.cacheKey())
-            image.setPixmap(pixmap.scaled(
-                107, 107, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation,
-            ))
+            image.setPixmap(
+                pixmap.scaled(
+                    107,
+                    107,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
 
     def animate_previews(self):
         if not self.isVisible() or self.isMinimized():
@@ -552,9 +697,12 @@ class Dashboard(QWidget):
                 self.set_preview(image, animation, delta)
 
     def start_previews(self):
-        self.preview_timer.setInterval(250 if self.profile.preferences.power_saving else 100)
+        self.preview_timer.setInterval(
+            250 if self.profile.preferences.power_saving else 100
+        )
         if self.previews and self.isVisible() and not self.isMinimized():
             self.preview_timer.start()
+            QTimer.singleShot(0, self, self.animate_previews)
 
     def showEvent(self, event):
         super().showEvent(event)

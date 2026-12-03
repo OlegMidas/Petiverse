@@ -77,14 +77,26 @@ class SettingsManager:
         if isinstance(values, dict):
             if values.get("language") in ("en", "ru"):
                 defaults.language = values["language"]
-            for key in ("autostart", "on_top", "click_through", "power_saving",
-                        "pause_fullscreen", "hidden"):
+            for key in (
+                "autostart",
+                "on_top",
+                "click_through",
+                "power_saving",
+                "pause_fullscreen",
+                "hidden",
+            ):
                 setattr(defaults, key, flag(values.get(key), getattr(defaults, key)))
             for key, low, high in (
-                ("volume", 0, 100), ("frequency", 0, 200),
-                ("default_size", 48, 384), ("limit", 1, 20),
+                ("volume", 0, 100),
+                ("frequency", 0, 200),
+                ("default_size", 48, 384),
+                ("limit", 1, 20),
             ):
-                setattr(defaults, key, integer(values.get(key), getattr(defaults, key), low, high))
+                setattr(
+                    defaults,
+                    key,
+                    integer(values.get(key), getattr(defaults, key), low, high),
+                )
 
         options = {}
         saved_options = raw.get("library")
@@ -101,35 +113,52 @@ class SettingsManager:
             for item in saved_pets:
                 if len(pets) == 20:
                     break
-                if not isinstance(item, dict) or not isinstance(item.get("pet_id"), str):
+                if not isinstance(item, dict) or not isinstance(
+                    item.get("pet_id"), str
+                ):
                     continue
                 pet_id = item.get("id")
-                if not isinstance(pet_id, str) or not re.fullmatch(r"[0-9a-f]{32}", pet_id) or pet_id in seen:
+                if (
+                    not isinstance(pet_id, str)
+                    or not re.fullmatch(r"[0-9a-f]{32}", pet_id)
+                    or pet_id in seen
+                ):
                     pet_id = uuid4().hex
                 seen.add(pet_id)
-                pets.append(PetState(
-                    item["pet_id"],
-                    integer(item.get("x"), 0, -100_000, 100_000),
-                    integer(item.get("y"), 0, -100_000, 100_000),
-                    integer(item.get("size"), defaults.default_size, 48, 384),
-                    integer(item.get("activity"), 100, 0, 200),
-                    flag(item.get("hidden")), pet_id,
-                ))
+                pets.append(
+                    PetState(
+                        item["pet_id"],
+                        integer(item.get("x"), 0, -100_000, 100_000),
+                        integer(item.get("y"), 0, -100_000, 100_000),
+                        integer(item.get("size"), defaults.default_size, 48, 384),
+                        integer(item.get("activity"), 100, 0, 200),
+                        flag(item.get("hidden")),
+                        pet_id,
+                    )
+                )
         return Profile(defaults, options, pets)
 
     def save(self, profile: Profile):
-        payload = json.dumps({
-            "version": 1,
-            "preferences": asdict(profile.preferences),
-            "library": {key: asdict(value) for key, value in profile.options.items()},
-            "pets": [asdict(pet) for pet in profile.pets],
-        }, ensure_ascii=False, indent=2)
+        payload = json.dumps(
+            {
+                "version": 1,
+                "preferences": asdict(profile.preferences),
+                "library": {
+                    key: asdict(value) for key, value in profile.options.items()
+                },
+                "pets": [asdict(pet) for pet in profile.pets],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
         if payload == self.last_saved:
             return
         self.root.mkdir(parents=True, exist_ok=True)
         filename = None
         try:
-            with NamedTemporaryFile(dir=self.root, prefix=".settings-", delete=False) as writer:
+            with NamedTemporaryFile(
+                dir=self.root, prefix=".settings-", delete=False
+            ) as writer:
                 filename = Path(writer.name)
                 writer.write(payload.encode())
                 writer.flush()

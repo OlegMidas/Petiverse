@@ -1,3 +1,4 @@
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,24 +23,29 @@ class Sprite:
     clips: dict[str, Clip]
 
 
-EMBER = Sprite(ASSETS / "ember.png", 96, 96, {
-    "idle": Clip(0, (240, 240, 180, 280, 250, 180)),
-    "walking": Clip(1, (115,) * 6),
-    "running": Clip(1, (75,) * 6),
-    "sleeping": Clip(2, (330,) * 6),
-    "sitting": Clip(2, (210,) * 6),
-    "playing": Clip(3, (120,) * 6),
-    "dragging": Clip(4, (160,) * 6),
-    "falling": Clip(4, (110,) * 6),
-    "happy": Clip(3, (140,) * 6),
-    "confused": Clip(4, (230,) * 6),
-})
+EMBER = Sprite(
+    ASSETS / "ember.png",
+    96,
+    96,
+    {
+        "idle": Clip(0, (240, 240, 180, 280, 250, 180)),
+        "walking": Clip(1, (115,) * 6),
+        "running": Clip(1, (75,) * 6),
+        "sleeping": Clip(2, (330,) * 6),
+        "sitting": Clip(2, (210,) * 6),
+        "playing": Clip(3, (120,) * 6),
+        "dragging": Clip(4, (160,) * 6),
+        "falling": Clip(4, (110,) * 6),
+        "happy": Clip(3, (140,) * 6),
+        "confused": Clip(4, (230,) * 6),
+    },
+)
 
 
 class SpriteLoader:
     def __init__(self):
-        self.sheets: dict[Path, QPixmap] = {}
-        self.frames: dict[tuple, QPixmap] = {}
+        self.sheets: OrderedDict[Path, QPixmap] = OrderedDict()
+        self.frames: OrderedDict[tuple, QPixmap] = OrderedDict()
 
     def frame(self, sprite: Sprite, row: int, column: int) -> QPixmap:
         key = (sprite.path, sprite.width, sprite.height, row, column)
@@ -49,14 +55,27 @@ class SpriteLoader:
                 if sheet.isNull():
                     raise ValueError("Could not decode spritesheet")
                 self.sheets[sprite.path] = sheet
-            self.frames[key] = self.sheets[sprite.path].copy(QRect(
-                column * sprite.width, row * sprite.height, sprite.width, sprite.height,
-            ))
+                if len(self.sheets) > 3:
+                    self.sheets.popitem(last=False)
+            self.sheets.move_to_end(sprite.path)
+            self.frames[key] = self.sheets[sprite.path].copy(
+                QRect(
+                    column * sprite.width,
+                    row * sprite.height,
+                    sprite.width,
+                    sprite.height,
+                )
+            )
+            if len(self.frames) > 320:
+                self.frames.popitem(last=False)
+        self.frames.move_to_end(key)
         return self.frames[key]
 
     def discard(self, path: Path):
         self.sheets.pop(path, None)
-        self.frames = {key: pixmap for key, pixmap in self.frames.items() if key[0] != path}
+        self.frames = OrderedDict(
+            (key, pixmap) for key, pixmap in self.frames.items() if key[0] != path
+        )
 
 
 class AnimationEngine:

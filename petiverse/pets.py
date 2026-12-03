@@ -35,7 +35,9 @@ class PetState:
 
 
 class PetInstance:
-    def __init__(self, definition: PetDefinition, state: PetState, loader: SpriteLoader):
+    def __init__(
+        self, definition: PetDefinition, state: PetState, loader: SpriteLoader
+    ):
         self.definition = definition
         self.state = state
         self.overlay = DesktopOverlay(state.size)
@@ -54,7 +56,9 @@ class PetInstance:
         self.movement.x, self.movement.y = position.x(), position.y()
         screens = available_screens()
         if screens:
-            self.movement.constrain(screens, position + QPoint(self.state.size // 2, self.state.size // 2))
+            self.movement.constrain(
+                screens, position + QPoint(self.state.size // 2, self.state.size // 2)
+            )
         self.place()
 
     def release(self, moved: bool):
@@ -87,7 +91,9 @@ class PetInstance:
             self.movement.advance(seconds, self.behavior.speed, screens)
             state = "falling" if self.movement.falling else self.behavior.state
         self.place()
-        self.overlay.present(*self.animation.frame(state, seconds, self.movement.facing))
+        self.overlay.present(
+            *self.animation.frame(state, seconds, self.movement.facing)
+        )
 
 
 class PetManager(QObject):
@@ -124,7 +130,9 @@ class PetManager(QObject):
                 pet.movement.release(self.screens)
                 pet.place()
 
-    def add(self, definition: PetDefinition, state: PetState | None = None, size: int = 128):
+    def add(
+        self, definition: PetDefinition, state: PetState | None = None, size: int = 128
+    ):
         if state is None:
             from PySide6.QtGui import QCursor
 
@@ -132,7 +140,9 @@ class PetManager(QObject):
             movement = MovementEngine(point.x(), point.y(), size)
             if self.screens:
                 region = movement.screen_for(self.screens, point)
-                movement.x = region.center().x() - size // 2 + 36 * (len(self.instances) % 5 - 2)
+                movement.x = (
+                    region.center().x() - size // 2 + 36 * (len(self.instances) % 5 - 2)
+                )
                 movement.y = movement.bounds(region)[1]
             state = PetState(definition.id, round(movement.x), round(movement.y), size)
         instance = PetInstance(definition, state, self.loader)

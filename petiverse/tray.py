@@ -35,7 +35,12 @@ class TrayController(QSystemTrayIcon):
     def refresh(self, language, hidden):
         self.menu.clear()
         self.menu.addAction(translate(language, "Open Petiverse"), self.show_dashboard)
-        self.menu.addAction(translate(language, "Settings"), lambda: self.show_dashboard(settings=True))
-        self.menu.addAction(translate(language, "Show all pets" if hidden else "Hide all pets"), self.toggle)
+        self.menu.addAction(
+            translate(language, "Settings"), lambda: self.show_dashboard(settings=True)
+        )
+        self.menu.addAction(
+            translate(language, "Show all pets" if hidden else "Hide all pets"),
+            self.toggle,
+        )
         self.menu.addSeparator()
         self.menu.addAction(translate(language, "Quit"), self.quit_app)

@@ -9,7 +9,8 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath
 from shutil import rmtree
 from tempfile import TemporaryDirectory
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
+from zlib import error as DeflateError
 
 from PIL import Image
 
@@ -51,7 +52,9 @@ class PetPackage:
 
 def codex_pets_directory() -> Path:
     configured = os.environ.get("CODEX_HOME")
-    return (Path(configured).expanduser() if configured else Path.home() / ".codex") / "pets"
+    return (
+        Path(configured).expanduser() if configured else Path.home() / ".codex"
+    ) / "pets"
 
 
 def read_bounded(stream, maximum: int) -> bytes:
@@ -67,11 +70,18 @@ def relative_name(value) -> str:
     value = value.replace("\\", "/")
     parts = value.split("/")
     if any(
-        part in {"", ".", ".."} or part.endswith((" ", "."))
+        part in {"", ".", ".."}
+        or part.endswith((" ", "."))
         or any(char in '<>:"|?*' or ord(char) < 32 for char in part)
-        or part.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL",
-                                         *(f"COM{i}" for i in range(1, 10)),
-                                         *(f"LPT{i}" for i in range(1, 10))}
+        or part.split(".")[0].upper()
+        in {
+            "CON",
+            "PRN",
+            "AUX",
+            "NUL",
+            *(f"COM{i}" for i in range(1, 10)),
+            *(f"LPT{i}" for i in range(1, 10)),
+        }
         for part in parts
     ):
         raise ImportProblem("path")
@@ -121,21 +131,32 @@ def package_from_zip(path: Path):
     try:
         with ZipFile(path) as archive:
             infos = archive.infolist()
-            if len(infos) > MAX_ENTRIES or sum(info.file_size for info in infos) > MAX_ZIP:
+            if (
+                len(infos) > MAX_ENTRIES
+                or sum(info.file_size for info in infos) > MAX_ZIP
+            ):
                 raise ImportProblem("size")
             entries = {}
             for info in infos:
-                name = relative_name(info.orig_filename.rstrip("/") if info.is_dir() else info.orig_filename)
+                name = relative_name(
+                    info.orig_filename.rstrip("/")
+                    if info.is_dir()
+                    else info.orig_filename
+                )
                 mode = stat.S_IFMT(info.external_attr >> 16)
                 if (
                     mode not in {0, stat.S_IFREG, stat.S_IFDIR}
-                    or info.flag_bits & 1 or name.casefold() in entries
+                    or info.compress_type not in {ZIP_DEFLATED, ZIP_STORED}
+                    or info.flag_bits & 1
+                    or name.casefold() in entries
                 ):
                     raise ImportProblem("archive")
                 entries[name.casefold()] = info
             manifests = [
-                key for key, info in entries.items()
-                if not info.is_dir() and PurePosixPath(key).name == "pet.json"
+                key
+                for key, info in entries.items()
+                if not info.is_dir()
+                and PurePosixPath(key).name == "pet.json"
                 and "__macosx" not in PurePosixPath(key).parts
             ]
             if len(manifests) != 1:
@@ -144,11 +165,19 @@ def package_from_zip(path: Path):
             with archive.open(entries[json_key]) as reader:
                 metadata = manifest(read_bounded(reader, MAX_JSON))
             for name in image_candidates(metadata):
-                info = entries.get(str(PurePosixPath(json_key).parent / name.casefold()))
+                info = entries.get(
+                    str(PurePosixPath(json_key).parent / name.casefold())
+                )
                 if info is not None and not info.is_dir():
                     with archive.open(info) as reader:
                         return metadata, read_bounded(reader, MAX_IMAGE)
-    except (BadZipFile, NotImplementedError, RuntimeError, EOFError) as error:
+    except (
+        BadZipFile,
+        DeflateError,
+        NotImplementedError,
+        RuntimeError,
+        EOFError,
+    ) as error:
         raise ImportProblem("archive") from error
     raise ImportProblem("missing")
 
@@ -171,7 +200,9 @@ def clips_for(alpha: Image.Image) -> dict[str, Clip]:
     if right is None and left is not None:
         right = Clip(left.row, left.durations, mirror=True)
     aliases = {
-        "idle": idle, "walking": right or idle, "running": right or idle,
+        "idle": idle,
+        "walking": right or idle,
+        "running": right or idle,
         "sleeping": available.get("wait", idle),
         "sitting": available.get("wait", idle),
         "playing": available.get("jump", idle),
@@ -190,18 +221,27 @@ def validate_package(metadata: dict, sheet: bytes) -> PetPackage:
     if version is not None and (type(version) is not int or version not in (1, 2)):
         raise ImportProblem("dimensions")
     name = next(
-        (value for key in ("displayName", "name", "id", "slug")
-         if isinstance(value := metadata.get(key), str) and value.strip()),
+        (
+            value
+            for key in ("displayName", "name", "id", "slug")
+            if isinstance(value := metadata.get(key), str) and value.strip()
+        ),
         "",
     )
-    name = "".join(char for char in name if unicodedata.category(char) not in {"Cc", "Cf", "Cs"})
+    name = "".join(
+        char for char in name if unicodedata.category(char) not in {"Cc", "Cf", "Cs"}
+    )
     name = " ".join(name.split())[:80]
     if not name:
         raise ImportProblem("manifest")
     try:
         with Image.open(BytesIO(sheet), formats=("PNG", "WEBP")) as image:
             inferred = {1872: 1, 2288: 2}.get(image.height)
-            if image.width != 1536 or not inferred or (version is not None and inferred != version):
+            if (
+                image.width != 1536
+                or not inferred
+                or (version is not None and inferred != version)
+            ):
                 raise ImportProblem("dimensions")
             if getattr(image, "n_frames", 1) != 1:
                 raise ImportProblem("image")
@@ -236,7 +276,9 @@ class ImportManager:
 
     def install(self, source: Path) -> PetDefinition:
         package = self.read(source)
-        digest = hashlib.sha256(package.name.encode() + b"\0" + package.sheet).hexdigest()
+        digest = hashlib.sha256(
+            package.name.encode() + b"\0" + package.sheet
+        ).hexdigest()
         pet_id = f"pet-{digest[:24]}"
         self.library.mkdir(parents=True, exist_ok=True)
         target = self.library / pet_id
@@ -247,10 +289,18 @@ class ImportManager:
                 staging = Path(directory) / "pet"
                 staging.mkdir()
                 (staging / filename).write_bytes(package.sheet)
-                (staging / "pet.json").write_text(json.dumps({
-                    "id": pet_id, "displayName": package.name, "spritesheetPath": filename,
-                    "spriteVersionNumber": package.version,
-                }, ensure_ascii=False), encoding="utf-8")
+                (staging / "pet.json").write_text(
+                    json.dumps(
+                        {
+                            "id": pet_id,
+                            "displayName": package.name,
+                            "spritesheetPath": filename,
+                            "spriteVersionNumber": package.version,
+                        },
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
                 try:
                     staging.rename(target)
                 except OSError:
@@ -260,21 +310,34 @@ class ImportManager:
 
     @staticmethod
     def definition(folder: Path, package: PetPackage, filename: str) -> PetDefinition:
-        return PetDefinition(folder.name, package.name, Sprite(
-            folder / filename, FRAME_WIDTH, FRAME_HEIGHT, package.clips,
-        ))
+        return PetDefinition(
+            folder.name,
+            package.name,
+            Sprite(
+                folder / filename,
+                FRAME_WIDTH,
+                FRAME_HEIGHT,
+                package.clips,
+            ),
+        )
 
     def scan(self) -> tuple[list[PetDefinition], list[str]]:
         definitions, errors = [], []
         if not self.library.is_dir():
             return definitions, errors
         for folder in sorted(self.library.iterdir()):
-            if not folder.is_dir() or folder.is_symlink() or not STORED_ID.fullmatch(folder.name):
+            if (
+                not folder.is_dir()
+                or folder.is_symlink()
+                or not STORED_ID.fullmatch(folder.name)
+            ):
                 continue
             try:
                 metadata = manifest(local_file(folder / "pet.json", folder, MAX_JSON))
                 filename = image_candidates(metadata)[0]
-                package = validate_package(metadata, local_file(folder / filename, folder, MAX_IMAGE))
+                package = validate_package(
+                    metadata, local_file(folder / filename, folder, MAX_IMAGE)
+                )
                 definitions.append(self.definition(folder, package, filename))
             except (ImportProblem, OSError):
                 errors.append(folder.name)
@@ -298,6 +361,9 @@ class ImportManager:
         if not root.is_dir():
             return []
         return sorted(
-            folder for folder in root.iterdir()
-            if folder.is_dir() and not folder.is_symlink() and (folder / "pet.json").is_file()
+            folder
+            for folder in root.iterdir()
+            if folder.is_dir()
+            and not folder.is_symlink()
+            and (folder / "pet.json").is_file()
         )

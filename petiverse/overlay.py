@@ -25,7 +25,8 @@ class DesktopOverlay(QWidget):
 
     def configure(self, on_top: bool, click_through: bool):
         flags = (
-            Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowDoesNotAcceptFocus
         )
         if on_top:
@@ -44,7 +45,9 @@ class DesktopOverlay(QWidget):
     def target(self) -> QRectF:
         if self.frame.isNull():
             return QRectF()
-        ratio = min(self.width() / self.frame.width(), self.height() / self.frame.height())
+        ratio = min(
+            self.width() / self.frame.width(), self.height() / self.frame.height()
+        )
         width, height = self.frame.width() * ratio, self.frame.height() * ratio
         return QRectF((self.width() - width) / 2, self.height() - height, width, height)
 
@@ -57,7 +60,8 @@ class DesktopOverlay(QWidget):
             return
         target = self.target().toRect()
         pixmap = self.frame.scaled(
-            target.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
+            target.size(),
+            Qt.AspectRatioMode.IgnoreAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )
         if self.flipped:

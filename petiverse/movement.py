@@ -14,8 +14,13 @@ class MovementEngine:
     falling: bool = False
 
     def screen_for(self, screens: list[QRect], point: QPoint | None = None) -> QRect:
-        center = point if point is not None else QPoint(
-            round(self.x + self.size / 2), round(self.y + self.size / 2),
+        center = (
+            point
+            if point is not None
+            else QPoint(
+                round(self.x + self.size / 2),
+                round(self.y + self.size / 2),
+            )
         )
 
         def distance(screen: QRect):
