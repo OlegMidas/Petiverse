@@ -22,6 +22,7 @@ class Preferences:
     language: str = "en"
     autostart: bool = False
     volume: int = 30
+    fall_speed: str = "slow"
     frequency: int = 100
     default_size: int = 128
     limit: int = 8
@@ -75,6 +76,8 @@ class SettingsManager:
             return Profile(defaults)
         values = raw.get("preferences")
         if isinstance(values, dict):
+            if values.get("fall_speed") in ("slow", "normal", "fast"):
+                defaults.fall_speed = values["fall_speed"]
             if values.get("language") in ("en", "ru"):
                 defaults.language = values["language"]
             for key in (

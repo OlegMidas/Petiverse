@@ -14,12 +14,12 @@ def test_gravity_and_screen_disconnect():
     pet = MovementEngine(-500, 50, 100)
     pet.release([left, right])
     assert pet.falling
-    for _ in range(40):
+    for _ in range(100):
         pet.advance(0.04, 0, [left, right])
     assert (pet.x, pet.y, pet.falling) == (-500, 600, False)
     pet.release([right])
     assert pet.x == right.left() and pet.falling
-    for _ in range(40):
+    for _ in range(100):
         pet.advance(0.04, 0, [right])
     assert pet.y == 940 and not pet.falling
 
@@ -82,3 +82,24 @@ def test_instances_drag_resize_and_visibility(qapp, qtbot):
     finally:
         manager.close()
         manager.deleteLater()
+
+
+def test_gentle_fall_is_capped_and_lands_once():
+    from petiverse.movement import PRESETS
+
+    screen = QRect(0, 0, 900, 1200)
+    pet = MovementEngine(50, 20, 100)
+    pet.release([screen])
+    pet.advance(0.016, 0, [screen])
+    assert 0 < pet.velocity_y < 10
+    speeds = []
+    for _ in range(600):
+        if not pet.falling:
+            break
+        speeds.append(pet.velocity_y)
+        pet.advance(0.016, 0, [screen])
+    assert max(speeds) == PRESETS["slow"].terminal
+    assert speeds[-1] < speeds[len(speeds) // 2]
+    assert pet.y == 1100 and pet.landing > 0
+    pet.advance(0.25, 0, [screen])
+    assert pet.y == 1100 and not pet.falling and pet.landing == 0

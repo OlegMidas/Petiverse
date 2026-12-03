@@ -95,6 +95,7 @@ class Application:
         self.manager.click_through = prefs.click_through
         self.manager.frequency = prefs.frequency / 100
         self.manager.set_power_saving(prefs.power_saving)
+        self.manager.set_fall_speed(prefs.fall_speed)
         self.sound.setVolume(prefs.volume / 100)
         if WINDOWS and prefs.pause_fullscreen:
             if not self.fullscreen_timer.isActive():

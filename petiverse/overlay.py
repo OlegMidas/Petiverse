@@ -16,6 +16,7 @@ class DesktopOverlay(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.frame = QPixmap()
         self.flipped = False
+        self.compression = 0.0
         self.offset: QPoint | None = None
         self.start = QPoint()
         self.moved = False
@@ -49,7 +50,14 @@ class DesktopOverlay(QWidget):
             self.width() / self.frame.width(), self.height() / self.frame.height()
         )
         width, height = self.frame.width() * ratio, self.frame.height() * ratio
+        height *= 1 - self.compression
         return QRectF((self.width() - width) / 2, self.height() - height, width, height)
+
+    def set_compression(self, amount):
+        if amount != self.compression:
+            self.compression = amount
+            self.update_input_region()
+            self.update()
 
     def update_input_region(self):
         # Windows layered windows already hit-test nonzero-alpha pixels.
@@ -62,7 +70,7 @@ class DesktopOverlay(QWidget):
         pixmap = self.frame.scaled(
             target.size(),
             Qt.AspectRatioMode.IgnoreAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
+            Qt.TransformationMode.FastTransformation,
         )
         if self.flipped:
             pixmap = pixmap.transformed(QTransform().scale(-1, 1))
@@ -86,7 +94,6 @@ class DesktopOverlay(QWidget):
         if self.frame.isNull():
             return
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         if self.flipped:
             painter.translate(self.width(), 0)
             painter.scale(-1, 1)

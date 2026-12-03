@@ -1,0 +1,5 @@
+{
+  "slow": {"gravity": 420, "terminal": 290, "braking": 1300, "landing": 0.23},
+  "normal": {"gravity": 620, "terminal": 430, "braking": 1900, "landing": 0.20},
+  "fast": {"gravity": 840, "terminal": 590, "braking": 2700, "landing": 0.17}
+}

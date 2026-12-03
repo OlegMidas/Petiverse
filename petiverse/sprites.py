@@ -95,7 +95,11 @@ class AnimationEngine:
             f"{state}_left" if facing < 0 else state,
         )
         if clip is None:
-            clip = self.sprite.clips.get(state, self.sprite.clips["idle"])
+            clip = self.sprite.clips.get(state)
+        if clip is None and state == "landing":
+            clip = self.sprite.clips.get("sitting")
+        if clip is None:
+            clip = self.sprite.clips["idle"]
         explicit_left = facing < 0 and f"{state}_left" in self.sprite.clips
         timestamp = self.elapsed % sum(clip.durations)
         for column, duration in enumerate(clip.durations):

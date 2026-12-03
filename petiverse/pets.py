@@ -3,11 +3,11 @@ from random import Random
 from time import monotonic
 from uuid import uuid4
 
-from PySide6.QtCore import QObject, QPoint, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
 from .behavior import BehaviorEngine, Personality
-from .movement import MovementEngine
+from .movement import PRESETS, MovementEngine
 from .overlay import DesktopOverlay, available_screens
 from .sprites import EMBER, AnimationEngine, Sprite, SpriteLoader
 
@@ -86,11 +86,18 @@ class PetInstance:
         if self.overlay.offset is not None:
             state = "dragging"
         else:
-            if not self.movement.falling:
+            if not self.movement.falling and not self.movement.landing:
                 self.behavior.advance(seconds, frequency * self.state.activity / 100)
             self.movement.advance(seconds, self.behavior.speed, screens)
-            state = "falling" if self.movement.falling else self.behavior.state
+            if self.movement.falling:
+                state = "falling"
+            elif self.movement.landing:
+                state = "landing"
+            else:
+                state = self.behavior.state
         self.place()
+        compression = 0.08 * self.movement.landing / self.movement.preset.landing
+        self.overlay.set_compression(compression)
         self.overlay.present(
             *self.animation.frame(state, seconds, self.movement.facing)
         )
@@ -109,9 +116,11 @@ class PetManager(QObject):
         self.on_top = True
         self.click_through = False
         self.frequency = 1.0
+        self.power_saving = False
+        self.fall_preset = PRESETS["slow"]
         self.screens = available_screens()
         self.last_tick = monotonic()
-        self.timer = QTimer(self, interval=33)
+        self.timer = QTimer(self, interval=40, timerType=Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
         app = QGuiApplication.instance()
         app.screenAdded.connect(self.screen_added)
@@ -146,6 +155,7 @@ class PetManager(QObject):
                 movement.y = movement.bounds(region)[1]
             state = PetState(definition.id, round(movement.x), round(movement.y), size)
         instance = PetInstance(definition, state, self.loader)
+        instance.movement.preset = self.fall_preset
         if self.screens:
             instance.movement.release(self.screens)
         instance.place()
@@ -187,9 +197,32 @@ class PetManager(QObject):
             for pet in self.instances.values():
                 if pet.overlay.isVisible():
                     pet.tick(seconds, self.frequency, self.screens)
+        self.reschedule()
 
     def set_power_saving(self, enabled: bool):
-        self.timer.setInterval(100 if enabled else 33)
+        self.power_saving = enabled
+        self.reschedule()
+
+    def set_fall_speed(self, speed):
+        self.fall_preset = PRESETS[speed]
+        for pet in self.instances.values():
+            pet.movement.preset = self.fall_preset
+
+    def reschedule(self):
+        moving = any(
+            pet.overlay.isVisible()
+            and (
+                pet.movement.falling
+                or pet.movement.landing
+                or pet.movement.velocity_x
+                or pet.behavior.speed
+                or pet.overlay.offset is not None
+            )
+            for pet in self.instances.values()
+        )
+        interval = 67 if self.power_saving else 16 if moving else 40
+        if self.timer.interval() != interval:
+            self.timer.setInterval(interval)
 
     def close(self):
         self.timer.stop()
