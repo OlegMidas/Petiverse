@@ -96,6 +96,7 @@ def platform_smoke(app, hwnd: int, control: Path, result: Path) -> int:
                         and abs(pet.overlay.y() + 72 - edge.y) <= 1
                         and abs(
                             pet.overlay.x()
+                            + pet.overlay.width() / 2
                             - edge.window_left
                             - pet.movement.sitting.offset_x
                         )
