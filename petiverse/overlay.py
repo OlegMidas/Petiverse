@@ -7,6 +7,7 @@ class DesktopOverlay(QWidget):
     grabbed = Signal()
     dragged = Signal(QPoint)
     released = Signal(bool)
+    context_requested = Signal(QPoint)
 
     def __init__(self, size: int = 128):
         super().__init__()
@@ -21,6 +22,7 @@ class DesktopOverlay(QWidget):
         self.start = QPoint()
         self.moved = False
         self.click_through = False
+        self.pinned = False
         self.resize(size, size)
         self.configure(True, False)
 
@@ -110,13 +112,15 @@ class DesktopOverlay(QWidget):
         if self.offset is not None:
             point = event.globalPosition().toPoint()
             self.moved |= (point - self.start).manhattanLength() >= 4
-            if self.moved:
+            if self.moved and not self.pinned:
                 self.dragged.emit(point - self.offset)
 
     def mouseReleaseEvent(self, event):
         if self.offset is not None and event.button() == Qt.MouseButton.LeftButton:
             self.offset = None
-            self.released.emit(self.moved)
+            self.released.emit(self.moved and not self.pinned)
+        elif event.button() == Qt.MouseButton.RightButton:
+            self.context_requested.emit(event.globalPosition().toPoint())
 
 
 def available_screens():

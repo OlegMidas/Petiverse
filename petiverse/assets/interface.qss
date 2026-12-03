@@ -47,3 +47,8 @@ QScrollBar:vertical { width: 10px; margin: 3px 0; background: transparent; }
 QScrollBar::handle:vertical { min-height: 26px; border-radius: 4px; background: #cbb4a6; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QWidget[tourTarget="true"] { border: 2px solid #975541; }
+QSlider::groove:horizontal { height: 4px; background: #ded5cf; border-radius: 2px; }
+QSlider::handle:horizontal { width: 14px; background: #8e4938; border-radius: 7px; margin: -5px 0; }
+QProgressBar { background: #e9ddd5; border-radius: 4px; text-align: center; }
+QProgressBar::chunk { background: #cbb4a6; border-radius: 4px; }

@@ -6,10 +6,11 @@ from .sprites import ASSETS
 
 
 class TrayController(QSystemTrayIcon):
-    def __init__(self, dashboard, toggle, quit_app, parent):
+    def __init__(self, dashboard, toggle, toggle_mouse, quit_app, parent):
         super().__init__(QIcon(str(ASSETS / "petiverse.ico")), parent)
         self.dashboard = dashboard
         self.toggle = toggle
+        self.toggle_mouse = toggle_mouse
         self.quit_app = quit_app
         self.setToolTip("Petiverse")
         self.menu = QMenu(dashboard)
@@ -32,7 +33,7 @@ class TrayController(QSystemTrayIcon):
         self.dashboard.raise_()
         self.dashboard.activateWindow()
 
-    def refresh(self, language, hidden):
+    def refresh(self, language, hidden, click_through):
         self.menu.clear()
         self.menu.addAction(translate(language, "Open Petiverse"), self.show_dashboard)
         self.menu.addAction(
@@ -41,6 +42,13 @@ class TrayController(QSystemTrayIcon):
         self.menu.addAction(
             translate(language, "Show all pets" if hidden else "Hide all pets"),
             self.toggle,
+        )
+        self.menu.addAction(
+            translate(
+                language,
+                "Disable click-through" if click_through else "Enable click-through",
+            ),
+            self.toggle_mouse,
         )
         self.menu.addSeparator()
         self.menu.addAction(translate(language, "Quit"), self.quit_app)

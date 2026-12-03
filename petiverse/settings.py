@@ -32,6 +32,8 @@ class Preferences:
     power_saving: bool = False
     pause_fullscreen: bool = True
     hidden: bool = False
+    animations_paused: bool = False
+    tutorial_done: bool = False
 
 
 @dataclass
@@ -91,6 +93,8 @@ class SettingsManager:
                 "power_saving",
                 "pause_fullscreen",
                 "hidden",
+                "animations_paused",
+                "tutorial_done",
             ):
                 setattr(defaults, key, flag(values.get(key), getattr(defaults, key)))
             for key, low, high in (
@@ -142,6 +146,9 @@ class SettingsManager:
                         integer(item.get("activity"), 100, 0, 200),
                         flag(item.get("hidden")),
                         pet_id,
+                        flag(item.get("pinned")),
+                        flag(item.get("paused")),
+                        flag(item.get("mouse_ignored")),
                     )
                 )
         return Profile(defaults, options, pets)

@@ -328,7 +328,11 @@ class CatalogView(QWidget):
 
     def animate(self):
         if self.preview and self.isVisible():
-            self.owner.set_preview(self.art, self.preview, 0.10)
+            self.owner.set_preview(
+                self.art,
+                self.preview,
+                0 if self.owner.profile.preferences.animations_paused else 0.10,
+            )
 
     def install_or_spawn(self):
         pet = self.selected()

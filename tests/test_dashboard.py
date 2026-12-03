@@ -10,13 +10,14 @@ def test_dashboard_workflow(qapp, qtbot, tmp_path, make_package):
     qtbot.addWidget(view)
     view.show()
     try:
-        assert len(controller.manager.instances) == 1
+        assert len(controller.manager.instances) == 0
         add = next(
             button
             for button in view.findChildren(QPushButton)
             if button.text() == "Add to desktop" and button.isVisible()
         )
         add.click()
+        view.spawn("ember")
         assert len(controller.manager.instances) == 2
         view.open_page("Active Pets")
         size = next(
@@ -34,6 +35,14 @@ def test_dashboard_workflow(qapp, qtbot, tmp_path, make_package):
         view.visibility.click()
         assert controller.manager.hidden and not controller.manager.timer.isActive()
 
+        view.tutorial.begin()
+        assert view.tutorial.isVisible()
+        view.tutorial.go(1)
+        assert view.theme_button.property("tourTarget")
+        view.theme_button.click()
+        assert controller.profile.preferences.theme in {"dark", "light"}
+        view.tutorial.finish()
+        assert controller.profile.preferences.tutorial_done
         view.open_page("Settings")
         view.scroll.widget().findChild(QComboBox).setCurrentIndex(1)
         assert view.heading.text() == "Настройки"
@@ -44,6 +53,7 @@ def test_dashboard_workflow(qapp, qtbot, tmp_path, make_package):
         assert "Импортировано питомцев" in view.status.text()
         profile = SettingsManager(tmp_path / "profile").load()
         assert profile.preferences.language == "ru" and profile.preferences.hidden
+        assert profile.preferences.tutorial_done
         assert profile.pets[0].hidden and profile.pets[0].size == 150
     finally:
         controller.shutdown()

@@ -40,7 +40,11 @@ class Application:
             WINDOWS,
         )
         self.tray = TrayController(
-            self.dashboard, self.toggle_visibility, app.quit, app
+            self.dashboard,
+            self.toggle_visibility,
+            self.toggle_click_through,
+            app.quit,
+            app,
         )
         self.fullscreen_timer = QTimer(app, interval=750)
         self.fullscreen_timer.timeout.connect(self.update_fullscreen)
@@ -58,8 +62,6 @@ class Application:
         for state in self.profile.pets:
             if state.pet_id in self.definitions:
                 self.manager.add(self.definitions[state.pet_id], state)
-        if self.profile.first_run:
-            self.manager.add(BUILTIN, size=self.profile.preferences.default_size)
         if errors:
             self.dashboard.set_status("Some library entries could not be loaded.")
         if self.settings.warning:
@@ -96,6 +98,7 @@ class Application:
     def apply_settings(self):
         prefs = self.profile.preferences
         self.manager.hidden = prefs.hidden
+        self.manager.animations_paused = prefs.animations_paused
         self.manager.on_top = prefs.on_top
         self.manager.click_through = prefs.click_through
         self.manager.frequency = prefs.frequency / 100
@@ -111,7 +114,7 @@ class Application:
         self.manager.apply_visibility()
         self.dashboard.update_sidebar()
         self.dashboard.start_previews()
-        self.tray.refresh(prefs.language, prefs.hidden)
+        self.tray.refresh(prefs.language, prefs.hidden, prefs.click_through)
 
     def update_fullscreen(self):
         hidden = self.fullscreen_timer.isActive() and fullscreen_active()
@@ -131,6 +134,10 @@ class Application:
         if self.dashboard.page == "Active Pets":
             self.dashboard.refresh()
 
+    def toggle_click_through(self):
+        self.update_setting("click_through", not self.profile.preferences.click_through)
+        self.dashboard.refresh()
+
     def shutdown(self):
         self.autosave_timer.stop()
         self.fullscreen_timer.stop()
@@ -149,6 +156,7 @@ def smoke_test(app):
         root = Path(folder)
         controller = Application(app, SettingsManager(root / "profile"))
         controller.dashboard.show()
+        controller.manager.add(BUILTIN)
         source = root / "sample"
         source.mkdir()
         sheet = Image.new("RGBA", (1536, 1872))
@@ -208,6 +216,10 @@ def main():
     app.setQuitOnLastWindowClosed(not controller.dashboard.has_tray)
     if "--background" not in sys.argv or not controller.dashboard.has_tray:
         controller.dashboard.show()
+        if not controller.profile.preferences.tutorial_done:
+            QTimer.singleShot(
+                0, controller.dashboard, controller.dashboard.tutorial.begin
+            )
     result = app.exec()
     lock.unlock()
     return result

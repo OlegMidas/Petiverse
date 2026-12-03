@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -36,12 +37,14 @@ from PySide6.QtWidgets import (
 from .catalog import CatalogRepository
 from .catalog_view import CatalogView
 from .collection import COLLECTION, CollectionJob, collection_name
+from .desktop_menu import show_desktop_menu
 from .i18n import import_error, translate
 from .importer import ImportManager, ImportProblem
 from .pets import BUILTIN, PetManager
 from .settings import LibraryOptions, Profile
 from .sprites import ASSETS, AnimationEngine
 from .theme import is_dark, stylesheet, update_palette
+from .tutorial import Tutorial
 
 PAGES = {
     "My Pets": "Pick a companion and bring it onto your desktop.",
@@ -150,6 +153,9 @@ class Dashboard(QWidget):
         self.preview_timer = QTimer(self, interval=100)
         self.preview_timer.timeout.connect(self.animate_previews)
         self.manager.changed.connect(self.refresh)
+        self.tutorial = Tutorial(self)
+        self.manager.dragged.connect(self.tutorial.pet_dragged)
+        self.manager.context_requested.connect(self.desktop_menu)
         self.render_shell()
         QApplication.styleHints().colorSchemeChanged.connect(self.apply_theme)
 
@@ -157,6 +163,9 @@ class Dashboard(QWidget):
         return translate(self.profile.preferences.language, key, **values)
 
     def render_shell(self):
+        tutorial_visible = not self.tutorial.isHidden()
+        self.tutorial.clear_target()
+        self.tutorial.setParent(self)
         self.catalog.hide()
         self.catalog.setParent(self)
         self.catalog.retranslate()
@@ -215,6 +224,9 @@ class Dashboard(QWidget):
         header.addWidget(self.theme_button)
         self.content.addLayout(header)
         self.content.addWidget(self.description)
+        self.content.addWidget(self.tutorial)
+        self.tutorial.setVisible(tutorial_visible)
+        self.tutorial.retranslate()
         self.content.addSpacing(12)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -271,6 +283,7 @@ class Dashboard(QWidget):
         self.refresh()
 
     def refresh(self):
+        self.tutorial.clear_target()
         self.update_sidebar()
         for nav in self.navigation.buttons():
             nav.setChecked(nav.property("page") == self.page)
@@ -307,6 +320,7 @@ class Dashboard(QWidget):
         self.scroll.setWidget(page)
         self.scroll.verticalScrollBar().setValue(previous_position)
         self.start_previews()
+        self.tutorial.highlight()
 
     def library_page(self, body):
         definitions = sorted(
@@ -335,7 +349,7 @@ class Dashboard(QWidget):
                         ],
                     )
                 )
-        for definition in definitions:
+        for index, definition in enumerate(definitions):
             card = panel()
             row = QHBoxLayout(card)
             row.setContentsMargins(13, 13, 15, 13)
@@ -390,13 +404,14 @@ class Dashboard(QWidget):
             )
             content.addLayout(settings)
             actions = QHBoxLayout()
-            actions.addWidget(
-                button(
-                    self.tr("Add to desktop"),
-                    lambda _, key=definition.id: self.spawn(key),
-                    "Primary",
-                )
+            add = button(
+                self.tr("Add to desktop"),
+                lambda _, key=definition.id: self.spawn(key),
+                "Primary",
             )
+            if index == 0:
+                add.setProperty("tourRole", "first")
+            actions.addWidget(add)
             favorite = button(
                 "★" if options.favorite else "☆",
                 lambda _, key=definition.id: self.favorite(key),
@@ -463,6 +478,7 @@ class Dashboard(QWidget):
             self.tr("Install all"), lambda: self.start_collection(pending), "Primary"
         )
         action.setEnabled(bool(pending and self.collection_job is None))
+        action.setProperty("tourRole", "collection")
         box = panel()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(15, 12, 15, 12)
@@ -553,7 +569,7 @@ class Dashboard(QWidget):
                 )
             )
             return
-        for instance in self.manager.instances.values():
+        for index, instance in enumerate(self.manager.instances.values()):
             state = instance.state
             card = panel()
             layout = QVBoxLayout(card)
@@ -594,6 +610,27 @@ class Dashboard(QWidget):
                 lambda activity, pet=instance: self.adjust_instance(pet, activity),
             )
             layout.addLayout(controls)
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(48, 384)
+            slider.setValue(state.size)
+            slider.setTracking(False)
+            slider.setAccessibleName(self.tr("Size"))
+            if index == 0:
+                slider.setProperty("tourRole", "size")
+            size_field = controls.itemAt(1).widget()
+            slider.valueChanged.connect(size_field.setValue)
+            size_field.valueChanged.connect(slider.setValue)
+            controls.insertWidget(2, slider, 1)
+            if state.mouse_ignored:
+                layout.addWidget(
+                    button(
+                        self.tr("Enable mouse interaction"),
+                        lambda _, pet=instance: self.set_instance_flag(
+                            pet, "mouse_ignored", False
+                        ),
+                    ),
+                    alignment=Qt.AlignmentFlag.AlignLeft,
+                )
             body.addWidget(card)
 
     def callout(self, title, hint, buttons, name="Panel"):
@@ -706,7 +743,12 @@ class Dashboard(QWidget):
         layout.addWidget(
             self.check("pause_fullscreen", "Hide during fullscreen apps", self.windows)
         )
+        layout.addWidget(self.check("animations_paused", "Pause all animations"))
         body.addWidget(desktop)
+        body.addWidget(
+            button(self.tr("Start tutorial"), self.tutorial.begin),
+            alignment=Qt.AlignmentFlag.AlignLeft,
+        )
 
     def check(self, key, text, supported=True, hint=""):
         control = QCheckBox(self.tr(text))
@@ -740,6 +782,7 @@ class Dashboard(QWidget):
         )
         instance = self.manager.add(self.definitions[pet_id], size=options.size)
         instance.state.activity = options.activity
+        self.tutorial.pet_added()
         self.set_status("")
         self.save_requested.emit()
 
@@ -778,6 +821,34 @@ class Dashboard(QWidget):
         self.refresh()
         self.save_requested.emit()
 
+    def pet_reaction(self, instance):
+        instance.behavior.react()
+        instance.behavior.state = "happy"
+        self.manager.interacted.emit()
+
+    def desktop_menu(self, instance_id, point):
+        if instance_id in self.manager.instances:
+            show_desktop_menu(self, self.manager.instances[instance_id], point)
+
+    def open_settings(self):
+        self.open_page("Settings")
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def set_instance_flag(self, instance, key, enabled):
+        setattr(instance.state, key, enabled)
+        if key == "pinned":
+            instance.movement.velocity_x = 0
+            if enabled:
+                instance.movement.falling = False
+                instance.movement.landing = 0
+            elif self.manager.screens:
+                instance.movement.release(self.manager.screens)
+        self.manager.apply_visibility()
+        self.refresh()
+        self.save_requested.emit()
+
     def toggle_instance(self, instance):
         instance.state.hidden = not instance.state.hidden
         self.manager.apply_visibility()
@@ -798,13 +869,22 @@ class Dashboard(QWidget):
 
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, self.tr("Choose file"), "", self.tr("Pet packages (*.zip *.json)")
+            self,
+            self.tr("Choose file"),
+            "",
+            self.tr("Pet packages (*.zip *.json)"),
+            options=QFileDialog.Option.DontUseNativeDialog,
         )
         if path:
             self.import_paths([Path(path)])
 
     def choose_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, self.tr("Choose folder"))
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            self.tr("Choose folder"),
+            options=QFileDialog.Option.DontUseNativeDialog
+            | QFileDialog.Option.ShowDirsOnly,
+        )
         if folder:
             self.import_paths([Path(folder)])
 
@@ -911,14 +991,18 @@ class Dashboard(QWidget):
                     107,
                     107,
                     Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
+                    Qt.TransformationMode.FastTransformation,
                 )
             )
 
     def animate_previews(self):
         if not self.isVisible() or self.isMinimized():
             return
-        delta = self.preview_timer.interval() / 1000
+        delta = (
+            0
+            if self.profile.preferences.animations_paused
+            else self.preview_timer.interval() / 1000
+        )
         for image, animation in self.previews:
             if not image.visibleRegion().isEmpty():
                 self.set_preview(image, animation, delta)
@@ -927,7 +1011,10 @@ class Dashboard(QWidget):
         self.preview_timer.setInterval(
             250 if self.profile.preferences.power_saving else 100
         )
-        if self.previews and self.isVisible() and not self.isMinimized():
+        if self.profile.preferences.animations_paused:
+            self.preview_timer.stop()
+            self.animate_previews()
+        elif self.previews and self.isVisible() and not self.isMinimized():
             self.preview_timer.start()
             QTimer.singleShot(0, self, self.animate_previews)
 
