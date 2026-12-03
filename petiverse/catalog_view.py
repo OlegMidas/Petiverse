@@ -138,7 +138,7 @@ class CatalogView(QWidget):
         self.retranslate()
 
     def retranslate(self):
-        t = self.owner.tr
+        t = self.owner.translate_ui
         self.search.setPlaceholderText(t("Search Petdex"))
         self.search.setAccessibleName(t("Search Petdex"))
         self.reload.setText(t("Refresh"))
@@ -201,7 +201,9 @@ class CatalogView(QWidget):
         self.list.blockSignals(False)
         self.previous.setEnabled(self.offset > 0)
         self.next.setEnabled(self.offset + PAGE_SIZE < len(self.filtered))
-        self.count.setText(self.owner.tr("{count} results", count=len(self.filtered)))
+        self.count.setText(
+            self.owner.translate_ui("{count} results", count=len(self.filtered))
+        )
         self.selection_changed()
 
     def selected(self):
@@ -257,7 +259,7 @@ class CatalogView(QWidget):
 
     def render_detail(self):
         pet = self.selected()
-        t = self.owner.tr
+        t = self.owner.translate_ui
         installed = self.installed_id(pet.slug) if pet else None
         self.name.setText(self.title(pet) if pet else "")
         self.credit.setText(
@@ -299,7 +301,7 @@ class CatalogView(QWidget):
             message = self.message or (
                 "Showing the saved catalog." if self.offline else ""
             )
-        self.status.setText(self.owner.tr(message))
+        self.status.setText(self.owner.translate_ui(message))
 
     def completed(self, name, data, ok):
         self.jobs.pop(name, None)
@@ -328,11 +330,15 @@ class CatalogView(QWidget):
 
     def animate(self):
         if self.preview and self.isVisible():
-            self.owner.set_preview(
+            ok = self.owner.set_preview(
                 self.art,
                 self.preview,
                 0 if self.owner.profile.preferences.animations_paused else 0.10,
             )
+            if not ok:
+                self.preview = None
+                self.preview_failed = True
+                self.render_detail()
 
     def install_or_spawn(self):
         pet = self.selected()

@@ -4,7 +4,6 @@ from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
-from .catalog import fetch
 from .importer import MAX_ZIP
 from .sprites import ASSETS
 
@@ -49,13 +48,17 @@ def install_collection(repository, items, report):
             pass
     successes, failures = [], []
     for index, item in enumerate(items, 1):
+        if repository.cancelled.is_set():
+            break
         try:
             if item.get("zip"):
-                archive = fetch(item["zip"], MAX_ZIP, host=ALTERNATE_HOST)
+                archive = repository.read(item["zip"], MAX_ZIP, host=ALTERNATE_HOST)
                 with TemporaryDirectory(prefix="petiverse-starter-") as temporary:
                     path = Path(temporary) / "pet.zip"
                     path.write_bytes(archive)
                     package = repository.importer.read(path)
+                if repository.cancelled.is_set():
+                    break
                 definition = repository.importer.install_package(package, item["key"])
             else:
                 pet = entries.get(item.get("slug"))

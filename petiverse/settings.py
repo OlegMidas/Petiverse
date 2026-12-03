@@ -8,6 +8,8 @@ from uuid import uuid4
 
 from .pets import PetState
 
+MAX_ACTIVE_PETS = 20
+
 
 def integer(value, default, low, high):
     return min(high, max(low, value)) if type(value) is int else default
@@ -57,12 +59,13 @@ class SettingsManager:
         self.path = root / "settings.json"
         self.default_language = language
         self.warning = False
-        self.last_saved = None
+        self.write_blocked = False
+        self.last_saved: str | None = None
 
     def load(self) -> Profile:
         defaults = Preferences(language=self.default_language)
-        if not self.path.exists():
-            return Profile(defaults, first_run=True)
+        self.warning = self.write_blocked = False
+        self.last_saved = None
         try:
             with self.path.open("rb") as reader:
                 payload = reader.read(512 * 1024 + 1)
@@ -71,12 +74,17 @@ class SettingsManager:
             raw = json.loads(payload)
             if not isinstance(raw, dict) or raw.get("version") != 1:
                 raise ValueError("Invalid configuration")
-        except (OSError, ValueError, RecursionError):
+        except FileNotFoundError:
+            return Profile(defaults, first_run=True)
+        except OSError:
+            self.warning = self.write_blocked = True
+            return Profile(defaults)
+        except (ValueError, RecursionError):
             self.warning = True
             try:
                 self.path.rename(self.root / f"settings-recovery-{uuid4().hex}.json")
             except OSError:
-                pass
+                self.write_blocked = True
             return Profile(defaults)
         values = raw.get("preferences")
         if isinstance(values, dict):
@@ -101,7 +109,7 @@ class SettingsManager:
                 ("volume", 0, 100),
                 ("frequency", 0, 200),
                 ("default_size", 48, 384),
-                ("limit", 1, 20),
+                ("limit", 1, MAX_ACTIVE_PETS),
             ):
                 setattr(
                     defaults,
@@ -119,12 +127,11 @@ class SettingsManager:
                         integer(values.get("activity"), 100, 0, 200),
                         flag(values.get("favorite")),
                     )
-        pets, seen = [], set()
+        pets: list[PetState] = []
+        seen: set[str] = set()
         saved_pets = raw.get("pets")
         if isinstance(saved_pets, list):
             for item in saved_pets:
-                if len(pets) == 20:
-                    break
                 if not isinstance(item, dict) or not isinstance(
                     item.get("pet_id"), str
                 ):
@@ -154,6 +161,8 @@ class SettingsManager:
         return Profile(defaults, options, pets)
 
     def save(self, profile: Profile):
+        if self.write_blocked:
+            raise OSError("Cannot replace unreadable settings")
         payload = json.dumps(
             {
                 "version": 1,
@@ -169,7 +178,7 @@ class SettingsManager:
         if payload == self.last_saved:
             return
         self.root.mkdir(parents=True, exist_ok=True)
-        filename = None
+        filename: Path | None = None
         try:
             with NamedTemporaryFile(
                 dir=self.root, prefix=".settings-", delete=False

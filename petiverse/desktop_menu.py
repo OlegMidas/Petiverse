@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QMenu, QPushButton, QSlider, QVBo
 
 
 def show_desktop_menu(view, instance, position):
-    t = view.tr
+    t = view.translate_ui
     state = instance.state
     menu = QMenu(view)
     menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -36,25 +36,25 @@ def show_desktop_menu(view, instance, position):
 def resize_dialog(view, instance):
     dialog = QDialog(view)
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-    dialog.setWindowTitle(view.tr("Change size"))
+    dialog.setWindowTitle(view.translate_ui("Change size"))
     layout = QVBoxLayout(dialog)
     value = QLabel()
     layout.addWidget(value)
     slider = QSlider(Qt.Orientation.Horizontal)
     slider.setRange(48, 384)
     slider.setValue(instance.state.size)
-    slider.setAccessibleName(view.tr("Size"))
+    slider.setAccessibleName(view.translate_ui("Size"))
     layout.addWidget(slider)
 
     def size_changed(size):
-        value.setText(f"{size} {view.tr('px')}")
+        value.setText(f"{size} {view.translate_ui('px')}")
         if instance.state.id in view.manager.instances:
             view.resize_instance(instance, size)
 
     size_changed(instance.state.size)
     slider.setTracking(False)
     slider.valueChanged.connect(size_changed)
-    done = QPushButton(view.tr("Done"))
+    done = QPushButton(view.translate_ui("Done"))
     done.clicked.connect(dialog.accept)
     layout.addWidget(done)
     dialog.finished.connect(

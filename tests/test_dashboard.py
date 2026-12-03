@@ -22,13 +22,13 @@ def test_dashboard_workflow(qapp, qtbot, tmp_path, make_package):
         view.open_page("Active Pets")
         size = next(
             field
-            for field in view.scroll.widget().findChildren(QSpinBox)
+            for field in view.content_scroll.widget().findChildren(QSpinBox)
             if field.accessibleName() == "Size"
         )
         size.setValue(150)
         hidden = next(
             button
-            for button in view.scroll.widget().findChildren(QPushButton)
+            for button in view.content_scroll.widget().findChildren(QPushButton)
             if button.text() == "Hide"
         )
         hidden.click()
@@ -44,7 +44,7 @@ def test_dashboard_workflow(qapp, qtbot, tmp_path, make_package):
         view.tutorial.finish()
         assert controller.profile.preferences.tutorial_done
         view.open_page("Settings")
-        view.scroll.widget().findChild(QComboBox).setCurrentIndex(1)
+        view.content_scroll.widget().findChild(QComboBox).setCurrentIndex(1)
         assert view.heading.text() == "Настройки"
         view.open_page("Import")
         view.import_paths([make_package()])

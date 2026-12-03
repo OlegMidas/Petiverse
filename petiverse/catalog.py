@@ -5,6 +5,7 @@ from http.client import HTTPException
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import Event
 from time import monotonic, time
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -17,6 +18,7 @@ from .importer import (
     MAX_IMAGE,
     MAX_JSON,
     manifest,
+    read_bounded,
     validate_package,
 )
 from .sprites import Clip, Sprite
@@ -77,7 +79,7 @@ class PetdexRedirects(HTTPRedirectHandler):
         )
 
 
-def fetch(url, limit, *, host=HOST):
+def fetch(url, limit, *, host=HOST, cancelled=None):
     request = Request(
         trusted_url(url, host=host),
         headers={"User-Agent": "Petiverse/0.2", "Accept-Encoding": "identity"},
@@ -85,20 +87,31 @@ def fetch(url, limit, *, host=HOST):
     opener = build_opener(ProxyHandler(), PetdexRedirects(host))
     deadline = monotonic() + 35
     try:
-        return fetch_response(opener, request, limit, deadline)
+        return fetch_response(opener, request, limit, deadline, cancelled)
     except HTTPException as error:
         raise OSError("Incomplete Petdex response") from error
 
 
-def fetch_response(opener, request, limit, deadline):
+def ensure_running(cancelled):
+    if cancelled is not None and cancelled.is_set():
+        raise OSError("Petdex operation cancelled")
+
+
+def fetch_response(opener, request, limit, deadline, cancelled=None):
+    ensure_running(cancelled)
     with opener.open(request, timeout=8) as response:
-        length = response.headers.get("Content-Length")
-        if length and int(length) > limit:
+        header = response.headers.get("Content-Length")
+        length = int(header) if header is not None else None
+        if length is not None and not 0 <= length <= limit:
             raise ValueError("Response too large")
         result = bytearray()
         while monotonic() < deadline:
-            part = response.read(min(65536, limit + 1 - len(result)))
+            ensure_running(cancelled)
+            part = response.read1(min(65536, limit + 1 - len(result)))
+            ensure_running(cancelled)
             if not part:
+                if length is not None and len(result) != length:
+                    raise OSError("Incomplete Petdex response")
                 return bytes(result)
             result.extend(part)
             if len(result) > limit:
@@ -182,8 +195,19 @@ class CatalogRepository:
         self.cache = cache_dir
         self.importer = importer
         self.download = download
+        self.cancelled = Event()
+
+    def read(self, url, limit, *, host=HOST):
+        ensure_running(self.cancelled)
+        if self.download is fetch or host != HOST:
+            data = fetch(url, limit, host=host, cancelled=self.cancelled)
+        else:
+            data = self.download(url, limit)
+        ensure_running(self.cancelled)
+        return data
 
     def entries(self, force=False):
+        ensure_running(self.cancelled)
         path = self.cache / "manifest.json"
         cached = None
         try:
@@ -195,7 +219,7 @@ class CatalogRepository:
             pass
         for endpoint in MANIFESTS:
             try:
-                raw = self.download(endpoint, MAX_MANIFEST)
+                raw = self.read(endpoint, MAX_MANIFEST)
                 entries = parse_manifest(raw)
             except (OSError, ValueError, RecursionError):
                 continue
@@ -204,15 +228,16 @@ class CatalogRepository:
             except OSError:
                 pass
             return entries, False
+        ensure_running(self.cancelled)
         if cached is not None:
             return cached, True
         raise OSError("Petdex manifest unavailable")
 
     def package(self, pet):
-        metadata = manifest(self.download(pet.metadata, MAX_JSON))
+        metadata = manifest(self.read(pet.metadata, MAX_JSON))
 
         metadata.setdefault("displayName", pet.name)
-        image = self.download(pet.image, MAX_IMAGE)
+        image = self.read(pet.image, MAX_IMAGE)
         return metadata, validate_package(metadata, image)
 
     def preview(self, pet):
@@ -222,16 +247,30 @@ class CatalogRepository:
         destination = self.cache / "previews" / f"{key}.png"
         description_file = destination.with_suffix(".json")
         try:
-            saved = manifest(description_file.read_bytes())
-            if not destination.is_file():
-                raise OSError
+            with description_file.open("rb") as reader:
+                saved = manifest(read_bounded(reader, MAX_JSON))
             durations = tuple(saved["durations"])
             if not 1 <= len(durations) <= 6 or any(
                 type(n) is not int or not 1 <= n <= 1000 for n in durations
             ):
                 raise ValueError
             description = saved["description"]
-        except (OSError, ValueError, KeyError, TypeError):
+            if not isinstance(description, str) or len(description) > 600:
+                raise ValueError
+            if destination.stat().st_size > 1024 * 1024:
+                raise ValueError
+            with Image.open(destination, formats=("PNG",)) as cached:
+                if cached.size != (96 * len(durations), 104):
+                    raise ValueError
+                cached.verify()
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            SyntaxError,
+            Image.DecompressionBombError,
+        ):
             metadata, package = self.package(pet)
             durations = package.clips["idle"].durations
             target = Image.new("RGBA", (96 * len(durations), 104))
@@ -252,6 +291,7 @@ class CatalogRepository:
             )
             buffer = BytesIO()
             target.save(buffer, format="PNG")
+            ensure_running(self.cancelled)
             atomic_write(destination, buffer.getvalue())
             atomic_write(
                 description_file,
@@ -278,4 +318,5 @@ class CatalogRepository:
 
     def install(self, pet):
         _, package = self.package(pet)
+        ensure_running(self.cancelled)
         return self.importer.install_package(package, pet.slug)

@@ -9,8 +9,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 from .dashboard import Dashboard
 from .i18n import QtLanguage, translate
 from .importer import ImportManager
-from .pets import BUILTIN, PetManager
-from .settings import SettingsManager
+from .pets import BUILTIN, PetManager, PetState
+from .settings import MAX_ACTIVE_PETS, SettingsManager
 from .sprites import ASSETS
 from .tray import TrayController
 from .windows import WINDOWS, fullscreen_active, set_autostart
@@ -19,6 +19,8 @@ from .windows import WINDOWS, fullscreen_active, set_autostart
 class Application:
     def __init__(self, app: QApplication, settings: SettingsManager):
         self.settings = settings
+        self.stopping = False
+        self.unrestored_pets: list[PetState] = []
         self.profile = settings.load()
         self.language = QtLanguage(app)
         self.language.apply(self.profile.preferences.language)
@@ -60,8 +62,18 @@ class Application:
         app.aboutToQuit.connect(self.shutdown)
         self.apply_settings()
         for state in self.profile.pets:
-            if state.pet_id in self.definitions:
-                self.manager.add(self.definitions[state.pet_id], state)
+            if (
+                state.pet_id in self.definitions
+                and len(self.manager.instances) < MAX_ACTIVE_PETS
+            ):
+                try:
+                    self.manager.add(self.definitions[state.pet_id], state)
+                    continue
+                except (OSError, ValueError):
+                    errors.append(state.pet_id)
+            elif state.pet_id not in self.definitions:
+                errors.append(state.pet_id)
+            self.unrestored_pets.append(state)
         if errors:
             self.dashboard.set_status("Some library entries could not be loaded.")
         if self.settings.warning:
@@ -72,7 +84,9 @@ class Application:
             self.save()
 
     def save(self):
-        self.profile.pets = [pet.state for pet in self.manager.instances.values()]
+        self.profile.pets = [
+            pet.state for pet in self.manager.instances.values()
+        ] + self.unrestored_pets
         try:
             self.settings.save(self.profile)
         except OSError:
@@ -140,11 +154,15 @@ class Application:
         self.dashboard.refresh()
 
     def shutdown(self):
+        if self.stopping:
+            return
+        self.stopping = True
         self.autosave_timer.stop()
         self.fullscreen_timer.stop()
         self.tray.hide()
         self.save()
         self.manager.close()
+        self.dashboard.stop_workers()
 
 
 def smoke_test(app):
@@ -184,6 +202,14 @@ def smoke_test(app):
         return app.exec()
 
 
+def startup_notice(icon, text):
+    message = QMessageBox()
+    message.setWindowTitle("Petiverse")
+    message.setIcon(icon)
+    message.setText(text)
+    message.exec()
+
+
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Petiverse")
@@ -200,16 +226,15 @@ def main():
     try:
         root.mkdir(parents=True, exist_ok=True)
     except OSError:
-        QMessageBox.critical(
-            None, "Petiverse", translate(language, "Could not save settings.")
+        startup_notice(
+            QMessageBox.Icon.Critical, translate(language, "Could not save settings.")
         )
         return 1
     lock = QLockFile(str(root / "petiverse.lock"))
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
-        QMessageBox.information(
-            None,
-            "Petiverse",
+        startup_notice(
+            QMessageBox.Icon.Information,
             translate(language, "Petiverse is already running. Check the system tray."),
         )
         return 0

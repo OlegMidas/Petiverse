@@ -7,7 +7,7 @@ name = "petiverse"
 version = "0.2.0"
 description = "An offline desktop home for animated pets"
 requires-python = ">=3.11"
-dependencies = ["PySide6>=6.8,<7", "Pillow>=12.2,<13"]
+dependencies = ["PySide6>=6.8,<7", "Pillow>=13,<14"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1", "pytest-qt>=4.4,<5"]

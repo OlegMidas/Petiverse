@@ -48,8 +48,8 @@ def update_palette(dark):
             "Link": "#f0aa8e",
             "Mid": "#494152",
         }
-        for role, color in colors.items():
-            palette.setColor(getattr(QPalette.ColorRole, role), QColor(color))
+        for role_name, color in colors.items():
+            palette.setColor(getattr(QPalette.ColorRole, role_name), QColor(color))
         for role in (
             QPalette.ColorRole.Text,
             QPalette.ColorRole.ButtonText,

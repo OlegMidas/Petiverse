@@ -109,7 +109,7 @@ class Tutorial(QFrame):
 
     def retranslate(self):
         key, note, _, _ = STEPS[self.index]
-        t = self.dashboard.tr
+        t = self.dashboard.translate_ui
         self.title.setText(f"{self.index + 1} / {len(STEPS)} · {t(key)}")
         self.tip.setText(t(note))
         self.skip.setText(t("Skip"))
@@ -145,7 +145,9 @@ class Tutorial(QFrame):
             target = next(
                 (
                     widget
-                    for widget in self.dashboard.scroll.widget().findChildren(QWidget)
+                    for widget in self.dashboard.content_scroll.widget().findChildren(
+                        QWidget
+                    )
                     if widget.property("tourRole") == key
                 ),
                 None,
@@ -155,10 +157,11 @@ class Tutorial(QFrame):
             target.setProperty("tourTarget", True)
             target.style().unpolish(target)
             target.style().polish(target)
-            if self.dashboard.scroll.isAncestorOf(target):
-                self.dashboard.scroll.ensureWidgetVisible(target, 12, 12)
+            if self.dashboard.content_scroll.isAncestorOf(target):
+                self.dashboard.content_scroll.ensureWidgetVisible(target, 12, 12)
         self.tip.setText(
-            ("↳ " if self.target else "") + self.dashboard.tr(STEPS[self.index][1])
+            ("↳ " if self.target else "")
+            + self.dashboard.translate_ui(STEPS[self.index][1])
         )
 
     def go(self, delta):
@@ -171,7 +174,13 @@ class Tutorial(QFrame):
 
     def pet_added(self):
         if not self.isHidden() and self.index in (4, 7):
-            QTimer.singleShot(0, self, lambda: self.go(1))
+            starting_step = self.index
+
+            def advance_if_current():
+                if not self.isHidden() and self.index == starting_step:
+                    self.go(1)
+
+            QTimer.singleShot(0, self, advance_if_current)
 
     def pet_dragged(self):
         if not self.isHidden() and self.index == 5:

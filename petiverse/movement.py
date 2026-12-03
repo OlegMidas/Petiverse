@@ -85,9 +85,13 @@ class MovementEngine:
             return
 
         target = speed * self.facing
-        change = max(-240 * seconds, min(240 * seconds, target - self.velocity_x))
-        self.velocity_x += change
-        attempted = self.x + self.velocity_x * seconds
+        start_speed = self.velocity_x
+        ramp = min(seconds, abs(target - start_speed) / 240)
+        change = 240 * ramp
+        self.velocity_x += change if target >= start_speed else -change
+        travel = (start_speed + self.velocity_x) * ramp / 2
+        travel += self.velocity_x * (seconds - ramp)
+        attempted = self.x + travel
         self.x = min(max(attempted, screen.left()), right)
         if attempted == self.x:
             return

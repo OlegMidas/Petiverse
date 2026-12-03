@@ -9,6 +9,7 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath
 from shutil import rmtree
 from tempfile import TemporaryDirectory
+from threading import RLock
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as DeflateError
 
@@ -165,11 +166,11 @@ def package_from_zip(path: Path):
             with archive.open(entries[json_key]) as reader:
                 metadata = manifest(read_bounded(reader, MAX_JSON))
             for name in image_candidates(metadata):
-                info = entries.get(
+                image_info = entries.get(
                     str(PurePosixPath(json_key).parent / name.casefold())
                 )
-                if info is not None and not info.is_dir():
-                    with archive.open(info) as reader:
+                if image_info is not None and not image_info.is_dir():
+                    with archive.open(image_info) as reader:
                         return metadata, read_bounded(reader, MAX_IMAGE)
     except (
         BadZipFile,
@@ -257,6 +258,7 @@ def validate_package(metadata: dict, sheet: bytes) -> PetPackage:
 class ImportManager:
     def __init__(self, library: Path):
         self.library = library
+        self._lock = RLock()
 
     def read(self, source: Path) -> PetPackage:
         try:
@@ -285,34 +287,50 @@ class ImportManager:
             package.name.encode() + b"\0" + package.sheet + provenance
         ).hexdigest()
         pet_id = f"pet-{digest[:24]}"
-        self.library.mkdir(parents=True, exist_ok=True)
         target = self.library / pet_id
         extension = ".png" if package.sheet.startswith(b"\x89PNG") else ".webp"
         filename = f"spritesheet{extension}"
-        if not target.is_dir():
-            with TemporaryDirectory(prefix=".import-", dir=self.library) as directory:
-                staging = Path(directory) / "pet"
-                staging.mkdir()
-                (staging / filename).write_bytes(package.sheet)
-                (staging / "pet.json").write_text(
-                    json.dumps(
-                        {
-                            "id": pet_id,
-                            "displayName": package.name,
-                            "spritesheetPath": filename,
-                            "spriteVersionNumber": package.version,
-                            "catalogSlug": catalog_slug,
-                        },
-                        ensure_ascii=False,
-                    ),
-                    encoding="utf-8",
-                )
-                try:
-                    staging.rename(target)
-                except OSError:
-                    if not target.is_dir():
-                        raise
+        manifest_bytes = json.dumps(
+            {
+                "id": pet_id,
+                "displayName": package.name,
+                "spritesheetPath": filename,
+                "spriteVersionNumber": package.version,
+                "catalogSlug": catalog_slug,
+            },
+            ensure_ascii=False,
+        ).encode()
+        with self._lock:
+            self.library.mkdir(parents=True, exist_ok=True)
+            if target.is_symlink() or target.resolve().parent != self.library.resolve():
+                raise ImportProblem("path")
+            self._write_package(
+                target, {filename: package.sheet, "pet.json": manifest_bytes}
+            )
         return self.definition(target, package, filename, catalog_slug)
+
+    def _write_package(self, target: Path, files: dict[str, bytes]) -> None:
+        existing = target.is_dir()
+        updates = files.copy()
+        if existing:
+            for name, data in files.items():
+                try:
+                    if local_file(target / name, target, len(data)) == data:
+                        del updates[name]
+                except (OSError, ImportProblem):
+                    continue
+        if not updates:
+            return
+        with TemporaryDirectory(prefix=".import-", dir=self.library) as directory:
+            staging = Path(directory) / "pet"
+            staging.mkdir()
+            for name, data in updates.items():
+                (staging / name).write_bytes(data)
+            if existing:
+                for name in updates:
+                    (staging / name).replace(target / name)
+            else:
+                staging.rename(target)
 
     @staticmethod
     def definition(
@@ -331,7 +349,8 @@ class ImportManager:
         )
 
     def scan(self) -> tuple[list[PetDefinition], list[str]]:
-        definitions, errors = [], []
+        definitions: list[PetDefinition] = []
+        errors: list[str] = []
         if not self.library.is_dir():
             return definitions, errors
         for folder in sorted(self.library.iterdir()):
@@ -359,15 +378,16 @@ class ImportManager:
     def remove(self, pet_id: str):
         if not STORED_ID.fullmatch(pet_id):
             raise ImportProblem("path")
-        folder = self.library / pet_id
-        tombstone = self.library / f".removed-{pet_id}"
-        if tombstone.exists():
-            rmtree(tombstone)
-        folder.rename(tombstone)
-        try:
-            rmtree(tombstone)
-        except OSError:
-            pass  # The renamed folder is already outside the library index.
+        with self._lock:
+            folder = self.library / pet_id
+            tombstone = self.library / f".removed-{pet_id}"
+            if tombstone.exists():
+                rmtree(tombstone)
+            folder.rename(tombstone)
+            try:
+                rmtree(tombstone)
+            except OSError:
+                pass  # The renamed folder is already outside the library index.
 
     def codex_sources(self) -> list[Path]:
         root = codex_pets_directory()

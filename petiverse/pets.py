@@ -142,6 +142,8 @@ class PetManager(QObject):
         self.timer = QTimer(self, interval=40, timerType=Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
         app = QGuiApplication.instance()
+        if not isinstance(app, QGuiApplication):
+            raise RuntimeError("PetManager requires a Qt GUI application")
         app.screenAdded.connect(self.screen_added)
         app.screenRemoved.connect(self.refresh_screens)
         for screen in app.screens():
@@ -220,7 +222,7 @@ class PetManager(QObject):
 
     def tick(self):
         now = monotonic()
-        seconds = min(now - self.last_tick, 0.125)
+        seconds = min(now - self.last_tick, 0.25)
         self.last_tick = now
         if self.screens:
             for pet in self.instances.values():
@@ -260,3 +262,5 @@ class PetManager(QObject):
         self.timer.stop()
         for pet in self.instances.values():
             pet.overlay.close()
+            pet.overlay.deleteLater()
+        self.instances.clear()
