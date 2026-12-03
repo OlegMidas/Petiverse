@@ -2,12 +2,12 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QLocale, QLockFile, QStandardPaths, QTimer, QUrl
+from PySide6.QtCore import QLockFile, QStandardPaths, QTimer, QUrl
 from PySide6.QtMultimedia import QSoundEffect
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from .dashboard import Dashboard
-from .i18n import translate
+from .i18n import QtLanguage, translate
 from .importer import ImportManager
 from .pets import BUILTIN, PetManager
 from .settings import SettingsManager
@@ -20,6 +20,8 @@ class Application:
     def __init__(self, app: QApplication, settings: SettingsManager):
         self.settings = settings
         self.profile = settings.load()
+        self.language = QtLanguage(app)
+        self.language.apply(self.profile.preferences.language)
         self.importer = ImportManager(settings.root / "pets")
         try:
             installed, errors = self.importer.scan()
@@ -85,7 +87,10 @@ class Application:
         setattr(self.profile.preferences, key, value)
         self.apply_settings()
         if key == "language":
+            self.language.apply(value)
             self.dashboard.render_shell()
+        elif key == "theme":
+            self.dashboard.apply_theme()
         self.save()
 
     def apply_settings(self):
@@ -177,7 +182,7 @@ def main():
     app.setStyle("Fusion")
     if "--smoke-test" in sys.argv:
         return smoke_test(app)
-    language = "ru" if QLocale.system().language() == QLocale.Language.Russian else "en"
+    language = "ru"
     root = Path(
         QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.AppLocalDataLocation

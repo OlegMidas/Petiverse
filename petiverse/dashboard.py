@@ -13,6 +13,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -36,6 +37,7 @@ from .importer import ImportManager, ImportProblem
 from .pets import BUILTIN, PetManager
 from .settings import LibraryOptions, Profile
 from .sprites import ASSETS, AnimationEngine
+from .theme import is_dark, stylesheet, update_palette
 
 PAGES = {
     "My Pets": "Pick a companion and bring it onto your desktop.",
@@ -121,8 +123,7 @@ class Dashboard(QWidget):
         self.importer, self.has_tray, self.windows = importer, has_tray, windows
         self.setWindowTitle("Petiverse")
         self.setWindowIcon(QIcon(str(ASSETS / "petiverse.ico")))
-        stylesheet = (ASSETS / "interface.qss").read_text(encoding="utf-8")
-        self.setStyleSheet(stylesheet.replace("@assets@", ASSETS.as_posix()))
+
         self.setMinimumSize(750, 530)
         self.resize(1000, 690)
         self.page = "My Pets"
@@ -135,6 +136,7 @@ class Dashboard(QWidget):
         self.preview_timer.timeout.connect(self.animate_previews)
         self.manager.changed.connect(self.refresh)
         self.render_shell()
+        QApplication.styleHints().colorSchemeChanged.connect(self.apply_theme)
 
     def tr(self, key, **values):
         return translate(self.profile.preferences.language, key, **values)
@@ -188,7 +190,12 @@ class Dashboard(QWidget):
         self.content.setSpacing(8)
         self.heading = label("", "PageTitle")
         self.description = label("", "Muted", True)
-        self.content.addWidget(self.heading)
+        header = QHBoxLayout()
+        header.addWidget(self.heading, 1)
+        self.theme_button = button("", self.toggle_theme)
+        self.theme_button.setFixedSize(44, 40)
+        header.addWidget(self.theme_button)
+        self.content.addLayout(header)
         self.content.addWidget(self.description)
         self.content.addSpacing(12)
         self.scroll = QScrollArea()
@@ -198,7 +205,35 @@ class Dashboard(QWidget):
         self.content.addWidget(self.status)
         base.addWidget(content, 1)
         self.set_status(*self.status_data)
+        self.apply_theme()
         self.refresh()
+
+    def apply_theme(self, *_):
+        dark = is_dark(self.profile.preferences.theme)
+        update_palette(dark)
+        self.setStyleSheet(stylesheet(dark))
+        title = self.tr("Switch to light theme" if dark else "Switch to dark theme")
+        self.theme_button.setText("☀" if dark else "☾")
+        self.theme_button.setToolTip(title)
+        self.theme_button.setAccessibleName(title)
+
+    def toggle_theme(self):
+        choice = "light" if is_dark(self.profile.preferences.theme) else "dark"
+        self.settings_changed.emit("theme", choice)
+        if self.page == "Settings":
+            self.refresh()
+
+    def choice(self, key, options):
+        control = QComboBox()
+        for value, caption in options:
+            control.addItem(self.tr(caption), value)
+        control.setCurrentIndex(
+            control.findData(getattr(self.profile.preferences, key))
+        )
+        control.currentIndexChanged.connect(
+            lambda _: self.settings_changed.emit(key, control.currentData())
+        )
+        return control
 
     def set_status(self, message, values=None):
         self.status_data = (message, values or {})
@@ -461,11 +496,24 @@ class Dashboard(QWidget):
         grid.addWidget(
             self.check("autostart", "Start with Windows", self.windows), 6, 0, 1, 2
         )
+        theme = self.choice(
+            "theme", (("system", "System"), ("light", "Light"), ("dark", "Dark"))
+        )
+        grid.addWidget(label(self.tr("Theme"), "Field"), 7, 0)
+        grid.addWidget(theme, 7, 1)
         body.addWidget(general)
         desktop = panel()
         layout = QVBoxLayout(desktop)
         layout.setContentsMargins(17, 13, 17, 13)
         layout.addWidget(label(self.tr("Desktop behavior"), "SectionTitle"))
+        fall_row = QHBoxLayout()
+        fall_row.addWidget(label(self.tr("Fall speed"), "Field"), 1)
+        fall_row.addWidget(
+            self.choice(
+                "fall_speed", (("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast"))
+            )
+        )
+        layout.addLayout(fall_row)
         layout.addWidget(self.check("on_top", "Always on top"))
         layout.addWidget(
             self.check(

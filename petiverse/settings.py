@@ -21,6 +21,7 @@ def flag(value, default=False):
 class Preferences:
     language: str = "en"
     autostart: bool = False
+    theme: str = "system"
     volume: int = 30
     fall_speed: str = "slow"
     frequency: int = 100
@@ -76,6 +77,8 @@ class SettingsManager:
             return Profile(defaults)
         values = raw.get("preferences")
         if isinstance(values, dict):
+            if values.get("theme") in ("system", "light", "dark"):
+                defaults.theme = values["theme"]
             if values.get("fall_speed") in ("slow", "normal", "fast"):
                 defaults.fall_speed = values["fall_speed"]
             if values.get("language") in ("en", "ru"):

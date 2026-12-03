@@ -14,7 +14,7 @@ QPushButton#Nav:checked { background: #473947; color: #ffdbb8; border-color: #58
 QPushButton#Nav:focus { border-color: #bb8e8a; }
 QPushButton#Visibility { background: #332c3a; border-color: #524657; color: #f5e8e8; padding: 9px 8px; }
 QPushButton#Visibility:hover { background: #483b4b; }
-QPushButton#Primary { background: #8e4938; color: #fffaf6; border-color: #8e4938; }
+QPushButton#Primary { background: #8e4938; color: #fff9ee; border-color: #8e4938; }
 QPushButton#Primary:hover { background: #743728; border-color: #743728; }
 QPushButton#Primary:disabled { background: #e9ddd5; color: #76616c; border-color: #e9ddd5; }
 QPushButton#Primary:focus { border-color: #2c2130; }
@@ -40,3 +40,10 @@ QComboBox::drop-down { subcontrol-origin: border; subcontrol-position: center ri
 QSpinBox::up-button:hover, QSpinBox::down-button:hover, QComboBox::drop-down:hover { background: #f3e7dd; }
 QSpinBox::up-arrow { image: url("@assets@/up.png"); width: 9px; height: 8px; }
 QSpinBox::down-arrow, QComboBox::down-arrow { image: url("@assets@/down.png"); width: 9px; height: 8px; }
+QLineEdit, QComboBox QAbstractItemView { background: #fffaf6; color: #34293a; border: 1px solid #ded5cf; border-radius: 7px; padding: 6px 9px; }
+QMenu, QToolTip { background: #fffcf8; color: #322938; border: 1px solid #e6dbd2; }
+QMenu::item:selected { background: #f5ede6; }
+QScrollBar:vertical { width: 10px; margin: 3px 0; background: transparent; }
+QScrollBar::handle:vertical { min-height: 26px; border-radius: 4px; background: #cbb4a6; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
