@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "petiverse"
-version = "0.2.0"
+version = "0.2.1"
 description = "An offline desktop home for animated pets"
 requires-python = ">=3.11"
 dependencies = ["PySide6>=6.8,<7", "Pillow>=13,<14"]
@@ -12,6 +12,13 @@ dependencies = ["PySide6>=6.8,<7", "Pillow>=13,<14"]
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1", "pytest-qt>=4.4,<5"]
 build = ["pyinstaller>=6.12,<7"]
+qa = [
+    "mypy>=2.4,<3",
+    "bandit>=1.9,<2",
+    "pip-audit>=2.10,<3",
+    "pytest-cov>=7,<8",
+    "psutil>=7,<8",
+]
 
 [project.gui-scripts]
 petiverse = "petiverse.app:main"
@@ -24,6 +31,10 @@ petiverse = ["assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+platform = "win32"
+check_untyped_defs = true
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]

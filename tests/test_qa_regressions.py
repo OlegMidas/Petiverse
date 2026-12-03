@@ -200,6 +200,7 @@ def test_tray_restores_mouse_control_and_reopens_hidden_panel(
     qapp, qtbot, monkeypatch, tmp_path
 ):
     from PySide6.QtCore import Qt
+    from PySide6.QtGui import QCloseEvent
     from PySide6.QtWidgets import QSystemTrayIcon
 
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
@@ -210,7 +211,12 @@ def test_tray_restores_mouse_control_and_reopens_hidden_panel(
         view.spawn("ember")
         overlay = next(iter(app.manager.instances.values())).overlay
         assert app.tray.isVisible()
-        view.close()
+        if qapp.platformName() == "offscreen":
+            event = QCloseEvent()
+            qapp.sendEvent(view, event)
+            assert not event.isAccepted()
+        else:
+            view.close()
         assert not view.isVisible() and overlay.isVisible()
         app.tray.activate(QSystemTrayIcon.ActivationReason.Trigger)
         assert view.isVisible()
@@ -313,3 +319,111 @@ def test_missing_sprite_after_import_does_not_break_library(
     view.spawn(installed.id)
     assert not controller.manager.instances
     assert "could not be loaded" in view.status.text()
+
+
+@pytest.mark.parametrize("content", [b"", b"\x89PNG\r\n\x1a\n", b"not a valid image"])
+def test_damaged_sprite_is_rejected_without_publishing(tmp_path, make_package, content):
+    from petiverse.importer import ImportProblem
+
+    source = make_package()
+    (source / "spritesheet.png").write_bytes(content)
+    manager = ImportManager(tmp_path / "pets")
+    with pytest.raises(ImportProblem, match="image"):
+        manager.install(source)
+    assert manager.scan() == ([], [])
+
+
+def test_sprite_crops_correct_frame_and_preserves_alpha(qapp, tmp_path):
+    from PIL import Image, ImageDraw
+
+    from petiverse.sprites import AnimationEngine, Clip, Sprite, SpriteLoader
+
+    sheet = Image.new("RGBA", (48, 24))
+    graphics = ImageDraw.Draw(sheet)
+    graphics.rectangle((5, 5, 15, 15), fill="#ff0000")
+    graphics.rectangle((29, 5, 39, 15), fill="#008000")
+    path = tmp_path / "sheet.png"
+    sheet.save(path)
+    animation = AnimationEngine(
+        Sprite(path, 24, 24, {"idle": Clip(0, (100, 100))}), SpriteLoader()
+    )
+    first, _ = animation.frame("idle", 0, 1)
+    second, flipped = animation.frame("idle", 0.11, -1)
+    assert first.toImage().pixelColor(0, 0).alpha() == 0
+    assert second.toImage().pixelColor(0, 0).alpha() == 0
+    assert first.toImage().pixelColor(8, 8).name() == "#ff0000"
+    assert second.toImage().pixelColor(8, 8).name() == "#008000"
+    assert first.size() == second.size() and flipped
+
+
+def test_teaching_finishes_and_second_pet_is_created(controller, qtbot):
+    from PySide6.QtWidgets import QPushButton
+
+    view = controller.dashboard
+    view.catalog.repository.download = lambda *_: b'{"pets":[]}'
+    view.show()
+    tutorial = view.tutorial
+    tutorial.begin()
+    tutorial.forward.click()
+    tutorial.back.click()
+    assert tutorial.index == 0
+    for _ in range(4):
+        tutorial.forward.click()
+    assert tutorial.index == 4 and isinstance(tutorial.target, QPushButton)
+    tutorial.target.click()
+    qtbot.waitUntil(lambda: tutorial.index == 5)
+    controller.manager.dragged.emit()
+    assert tutorial.index == 6
+    tutorial.forward.click()
+    assert tutorial.index == 7 and isinstance(tutorial.target, QPushButton)
+    tutorial.target.click()
+    qtbot.waitUntil(lambda: tutorial.index == 8 and not view.catalog.jobs)
+    assert len(controller.manager.instances) == 2 and view.page == "Catalog"
+    tutorial.forward.click()
+    assert tutorial.index == 9
+    tutorial.forward.click()
+    assert tutorial.isHidden() and controller.settings.load().preferences.tutorial_done
+
+
+def test_windows_autostart_registry_round_trip_in_isolated_key(monkeypatch):
+    import sys
+    from uuid import uuid4
+
+    from petiverse import windows
+
+    if sys.platform != "win32":
+        pytest.skip("Windows registry is unavailable")
+    import winreg
+
+    key = f"Software\\Petiverse-QA-{uuid4().hex}"
+    monkeypatch.setattr(windows, "RUN_KEY", key)
+    try:
+        windows.set_autostart(True)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as registry:
+            command, kind = winreg.QueryValueEx(registry, "Petiverse")
+            assert command.endswith("--background") and kind == winreg.REG_SZ
+        windows.set_autostart(False)
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as registry:
+            with pytest.raises(FileNotFoundError):
+                winreg.QueryValueEx(registry, "Petiverse")
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
+
+def test_unresolvable_local_manifest_is_an_import_error(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from petiverse.importer import ImportProblem
+
+    path = tmp_path / "pet.json"
+    path.write_text("{}")
+    original = Path.resolve
+
+    def resolve(current, *args, **kwargs):
+        if current == path:
+            raise RuntimeError("Symlink loop")
+        return original(current, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    with pytest.raises(ImportProblem, match="path"):
+        ImportManager(tmp_path / "pets").read(path)

@@ -1,10 +1,10 @@
-# Petiverse v0.2
+# Petiverse v0.2.1
 
 Портативное приложение для Windows 10/11 x64. Несколько питомцев могут жить на рабочем столе одновременно. В комплекте есть оригинальный лисёнок Ember. Дополнительные питомцы устанавливаются через Petdex, стартовую коллекцию или ручной импорт.
 
 ## Запуск и обновление
 
-1. Распакуйте `Petiverse-Windows-x64-v0.2.zip` в постоянную папку.
+1. Распакуйте `Petiverse-Windows-x64-v0.2.1.zip` в постоянную папку.
 2. Откройте `Petiverse.exe`. Папка `_internal` должна оставаться рядом. Python, Codex и Node.js для запуска не требуются.
 3. Пройдите обучение или нажмите **Пропустить**. Ember доступен в разделе **Мои питомцы** даже без подключения к интернету.
 4. Закрытие панели оставляет приложение в трее. Для выхода выберите **Выйти** в меню значка Petiverse.
@@ -42,7 +42,7 @@
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r packaging/requirements-build.txt -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -r packaging/requirements-build.txt -e ".[dev,qa]"
 $env:QT_QPA_PLATFORM = "offscreen"
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m ruff check .
@@ -51,7 +51,22 @@ Remove-Item Env:QT_QPA_PLATFORM
 .\.venv\Scripts\python.exe packaging/notices.py dist/Petiverse
 ```
 
-Приложение собирается в `dist/Petiverse/`. Переносите каталог целиком. Workflow **Test and build Windows** запускает тесты на `windows-2022`, собирает приложение и сохраняет артефакт **Petiverse-Windows-x64-v0.2**. Итоги доступных проверок записаны в `PROGRESS.md`, изменения перечислены в `CHANGELOG.md`.
+Приложение собирается в `dist/Petiverse/`. Переносите каталог целиком. Workflow **Test and build Windows** запускает тесты на `windows-2022`, собирает приложение и сохраняет артефакт **Petiverse-Windows-x64-v0.2.1**. Итоги доступных проверок записаны в `PROGRESS.md`, изменения перечислены в `CHANGELOG.md`.
+
+## Независимый QA
+
+После установки зависимостей команда `python -m pytest -q` запускает весь набор тестов. Для Qt offscreen установите `QT_QPA_PLATFORM=offscreen`. Тесты используют временные профили. Проверка автозапуска использует временный ключ реестра Windows.
+
+```text
+python -m ruff check .
+python -m ruff format --check .
+python -m mypy petiverse
+python -m bandit -r petiverse
+python -m pip_audit -r packaging/requirements-build.txt
+python -m pytest --cov=petiverse --cov-branch --cov-report=term-missing --cov-report=xml:coverage.xml
+```
+
+Полный вывод Bandit содержит два низкоприоритетных ложных срабатывания. В CI сборку блокируют средние и высокие находки, известные уязвимости зависимостей и упавшие тесты. Стресс-тест запускается отдельно командой `python -m scripts.qa_stress --seconds 8 --sustain 120 --cycles 15 --sheets 6 --include-engine-50`. Методика и результаты приведены в [QA_REPORT.md](QA_REPORT.md).
 
 ## Ограничения
 

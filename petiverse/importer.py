@@ -100,7 +100,11 @@ def manifest(data: bytes) -> dict:
 
 
 def local_file(path: Path, root: Path, maximum: int) -> bytes:
-    if not path.resolve().is_relative_to(root.resolve()) or not path.is_file():
+    try:
+        resolved = path.resolve()
+    except RuntimeError as error:
+        raise ImportProblem("path") from error
+    if not resolved.is_relative_to(root.resolve()) or not path.is_file():
         raise ImportProblem("missing")
     with path.open("rb") as reader:
         return read_bounded(reader, maximum)
