@@ -32,6 +32,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .catalog import CatalogRepository
+from .catalog_view import CatalogView
 from .i18n import import_error, translate
 from .importer import ImportManager, ImportProblem
 from .pets import BUILTIN, PetManager
@@ -41,6 +43,7 @@ from .theme import is_dark, stylesheet, update_palette
 
 PAGES = {
     "My Pets": "Pick a companion and bring it onto your desktop.",
+    "Catalog": "Find and install pets from Petdex.",
     "Active Pets": "Manage each companion on your desktop.",
     "Import": "Add a Codex or PetDex companion to your library.",
     "Settings": "Choose how Petiverse runs on your computer.",
@@ -129,6 +132,12 @@ class Dashboard(QWidget):
         self.page = "My Pets"
         self.status_data = ("", {})
         self.previews = []
+        self.catalog = CatalogView(
+            self, CatalogRepository(importer.library.parent / "catalog-cache", importer)
+        )
+        self.catalog.hide()
+        self.catalog.installed.connect(self.catalog_installed)
+        self.catalog.spawn.connect(self.spawn)
         self.job = None
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(1)
@@ -142,6 +151,9 @@ class Dashboard(QWidget):
         return translate(self.profile.preferences.language, key, **values)
 
     def render_shell(self):
+        self.catalog.hide()
+        self.catalog.setParent(self)
+        self.catalog.retranslate()
         if self.layout() is None:
             base = QHBoxLayout(self)
             base.setContentsMargins(0, 0, 0, 0)
@@ -260,19 +272,26 @@ class Dashboard(QWidget):
         self.description.setText(self.tr(PAGES[self.page]))
         self.previews.clear()
         self.preview_timer.stop()
+        self.catalog.hide()
+        self.catalog.setParent(self)
         page = QWidget()
         body = QVBoxLayout(page)
         body.setContentsMargins(0, 0, 0, 2)
         body.setSpacing(12)
         if self.page == "My Pets":
             self.library_page(body)
+        elif self.page == "Catalog":
+            body.addWidget(self.catalog, 1)
+            self.catalog.show()
+            self.catalog.render_detail()
         elif self.page == "Active Pets":
             self.active_page(body)
         elif self.page == "Import":
             self.import_page(body)
         else:
             self.settings_page(body)
-        body.addStretch()
+        if self.page != "Catalog":
+            body.addStretch()
         previous_position = self.scroll.verticalScrollBar().value()
         previous = self.scroll.takeWidget()
         if previous is not None:
@@ -678,6 +697,11 @@ class Dashboard(QWidget):
         self.pool.start(self.job)
         self.set_status("Importing pets…")
         self.refresh()
+
+    def catalog_installed(self, definition):
+        self.definitions[definition.id] = definition
+        if self.page != "Catalog":
+            self.refresh()
 
     def imported(self, results, failures):
         self.job = None

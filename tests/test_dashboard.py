@@ -14,7 +14,7 @@ def test_dashboard_workflow(qapp, qtbot, tmp_path, make_package):
         add = next(
             button
             for button in view.findChildren(QPushButton)
-            if button.text() == "Add to desktop"
+            if button.text() == "Add to desktop" and button.isVisible()
         )
         add.click()
         assert len(controller.manager.instances) == 2

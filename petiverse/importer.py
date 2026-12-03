@@ -275,9 +275,14 @@ class ImportManager:
             raise ImportProblem("read") from error
 
     def install(self, source: Path) -> PetDefinition:
-        package = self.read(source)
+        return self.install_package(self.read(source))
+
+    def install_package(
+        self, package: PetPackage, catalog_slug: str | None = None
+    ) -> PetDefinition:
+        provenance = b"\0" + catalog_slug.encode() if catalog_slug else b""
         digest = hashlib.sha256(
-            package.name.encode() + b"\0" + package.sheet
+            package.name.encode() + b"\0" + package.sheet + provenance
         ).hexdigest()
         pet_id = f"pet-{digest[:24]}"
         self.library.mkdir(parents=True, exist_ok=True)
@@ -296,6 +301,7 @@ class ImportManager:
                             "displayName": package.name,
                             "spritesheetPath": filename,
                             "spriteVersionNumber": package.version,
+                            "catalogSlug": catalog_slug,
                         },
                         ensure_ascii=False,
                     ),
@@ -306,10 +312,12 @@ class ImportManager:
                 except OSError:
                     if not target.is_dir():
                         raise
-        return self.definition(target, package, filename)
+        return self.definition(target, package, filename, catalog_slug)
 
     @staticmethod
-    def definition(folder: Path, package: PetPackage, filename: str) -> PetDefinition:
+    def definition(
+        folder: Path, package: PetPackage, filename: str, catalog_slug=None
+    ) -> PetDefinition:
         return PetDefinition(
             folder.name,
             package.name,
@@ -319,6 +327,7 @@ class ImportManager:
                 FRAME_HEIGHT,
                 package.clips,
             ),
+            catalog_slug=catalog_slug if isinstance(catalog_slug, str) else None,
         )
 
     def scan(self) -> tuple[list[PetDefinition], list[str]]:
@@ -338,7 +347,11 @@ class ImportManager:
                 package = validate_package(
                     metadata, local_file(folder / filename, folder, MAX_IMAGE)
                 )
-                definitions.append(self.definition(folder, package, filename))
+                definitions.append(
+                    self.definition(
+                        folder, package, filename, metadata.get("catalogSlug")
+                    )
+                )
             except (ImportProblem, OSError):
                 errors.append(folder.name)
         return definitions, errors

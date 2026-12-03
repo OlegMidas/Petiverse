@@ -18,6 +18,7 @@ class PetDefinition:
     name: str
     sprite: Sprite
     personality: Personality = Personality()
+    catalog_slug: str | None = None
 
 
 BUILTIN = PetDefinition("ember", "Ember", EMBER)
