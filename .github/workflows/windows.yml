@@ -81,6 +81,10 @@ jobs:
         with:
           python-version: '3.12.10'
           architecture: x64
+          cache: pip
+          cache-dependency-path: |
+            packaging/requirements-build.txt
+            pyproject.toml
       - run: python -m pip install -r packaging/requirements-build.txt -e ".[dev,qa]"
       - name: Check Edge and Explorer windows
         env:

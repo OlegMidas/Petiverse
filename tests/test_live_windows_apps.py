@@ -78,7 +78,8 @@ def test_live_application_window(kind, qapp, qtbot, tmp_path):
             return tuple(edge for edge in read_windows() if edge.identity[0] == hwnd)
 
         user.ShowWindow(hwnd, 9)  # SW_RESTORE
-        assert user.SetWindowPos(hwnd, 0, 70, 230, 760, 420, 0x0040)
+        # Keep the test window in front of the Windows runner's topmost console.
+        assert user.SetWindowPos(hwnd, -1, 70, 230, 760, 420, 0x0040)
         try:
             qtbot.waitUntil(lambda: bool(surfaces()), timeout=4000)
         except TimeoutError:
@@ -97,7 +98,7 @@ def test_live_application_window(kind, qapp, qtbot, tmp_path):
         assert pet.sitting is not None and pet.sitting.hwnd == hwnd
         seated_x = pet.x
 
-        assert user.SetWindowPos(hwnd, 0, 160, 305, 620, 360, 0x0040)
+        assert user.SetWindowPos(hwnd, 0, 160, 305, 620, 360, 0x0004)
         qtbot.waitUntil(
             lambda: any(top.y != edge.y for top in surfaces()), timeout=4000
         )
