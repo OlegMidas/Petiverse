@@ -10,6 +10,8 @@ from PySide6.QtGui import QGuiApplication
 from .behavior import BehaviorEngine, Personality
 from .movement import PRESETS, MovementEngine
 from .overlay import DesktopOverlay, available_screens
+from .social.interaction import Participant, SocialInteractionEngine
+from .social.props import PropManager
 from .sprites import EMBER, AnimationEngine, Sprite, SpriteLoader
 from .window_manager import WindowManager, WindowSurface
 from .windows_geometry import read_windows
@@ -53,6 +55,7 @@ class PetInstance:
         self.settle_on_window = False
         self.roam_windows = True
         self.align_feet = False
+        self.social_pose: str | None = None
         self.state = state
         self.overlay = DesktopOverlay(state.size)
         self.movement = MovementEngine(state.x, state.y, state.size)
@@ -129,7 +132,7 @@ class PetInstance:
             self.behavior.advance(seconds, 0)
             state = self.behavior.state
         else:
-            roaming = not (self.state.pinned or self.state.paused)
+            roaming = not (self.state.pinned or self.state.paused or self.social_pose)
             roam_support = self.roam_windows and roaming and not self.state.window_rest
             previous = self.behavior.state
             if roaming and not (self.movement.falling or self.movement.landing):
@@ -165,9 +168,11 @@ class PetInstance:
             elif self.movement.landing:
                 state = "landing"
             else:
-                if not roaming:
+                if not roaming and self.social_pose is None:
                     self.behavior.advance(seconds, 0)
                 state = self.behavior.state
+            if self.social_pose is not None and not self.movement.falling:
+                state = self.social_pose
         self.place()
         compression = 0.08 * self.movement.landing / self.movement.preset.landing
         if animations_paused:
@@ -201,6 +206,8 @@ class PetManager(QObject):
         self.animations_paused = False
         self.fall_preset = PRESETS["slow"]
         self.window_manager = WindowManager(read_windows)
+        self.social = SocialInteractionEngine()
+        self.props = PropManager()
         self.use_windows = False
         self.roam_windows = True
         self.throw_multiplier = 1.0
@@ -222,6 +229,7 @@ class PetManager(QObject):
         self.refresh_screens()
 
     def refresh_screens(self, *_):
+        self.cancel_social()
         self.screens = available_screens()
         self.window_manager.clear()
         if self.screens:
@@ -257,6 +265,7 @@ class PetManager(QObject):
                 instance.movement.falling = False
         instance.place()
         self.instances[state.id] = instance
+        instance.overlay.grabbed.connect(lambda key=state.id: self.cancel_social(key))
         instance.overlay.released.connect(self.overlay_released)
         instance.overlay.context_requested.connect(
             lambda point, key=state.id: self.context_requested.emit(key, point)
@@ -271,6 +280,7 @@ class PetManager(QObject):
         self.interacted.emit()
 
     def remove(self, instance_id: str):
+        self.cancel_social(instance_id)
         pet = self.instances.pop(instance_id)
         pet.overlay.close()
         pet.overlay.deleteLater()
@@ -289,12 +299,16 @@ class PetManager(QObject):
                     pet.overlay.offset = None
                     pet.release(True, with_throw=False)
             pet.overlay.setVisible(visible)
+            if not visible or pet.state.pinned or pet.state.paused:
+                self.cancel_social(pet.state.id)
             active |= visible
         if active and not self.timer.isActive():
             self.last_tick = monotonic()
             self.timer.start()
         elif not active:
             self.timer.stop()
+        if self.animations_paused:
+            self.cancel_social()
 
     def tick(self):
         now = monotonic()
@@ -308,7 +322,77 @@ class PetManager(QObject):
                     pet.tick(
                         seconds, self.frequency, self.screens, self.animations_paused
                     )
+            self.social.update(seconds, self.social_participants())
+            self.update_social_views()
+        else:
+            self.cancel_social()
         self.reschedule()
+
+    def social_participants(self) -> dict[str, Participant]:
+        participants: dict[str, Participant] = {}
+        if self.animations_paused:
+            return participants
+        for key, pet in self.instances.items():
+            movement = pet.movement
+            if (
+                not pet.overlay.isVisible()
+                or pet.overlay.offset is not None
+                or pet.state.pinned
+                or pet.state.paused
+                or movement.falling
+                or movement.landing
+            ):
+                continue
+            seat = movement.platform
+            screen = movement.screen_for(self.screens)
+            position = (screen.x(), screen.y())
+            support = (
+                ("window", seat.identity, position) if seat else ("floor", position)
+            )
+            participants[key] = Participant(
+                key,
+                movement.x + movement.size / 2,
+                movement.y + movement.size,
+                movement.size,
+                support,
+                pet.behavior.state,
+            )
+        return participants
+
+    def cancel_social(self, key: str | None = None):
+        self.social.cancel(key)
+        self.update_social_views()
+
+    def update_social_views(self):
+        for pet in self.instances.values():
+            pet.social_pose = None
+        active = set()
+        for scene in self.social.scenes:
+            left, right = (self.instances[key] for key in scene.pair)
+            facing = (
+                1
+                if left.movement.x + left.state.size / 2
+                < right.movement.x + right.state.size / 2
+                else -1
+            )
+            for pet, direction in ((left, facing), (right, -facing)):
+                pet.movement.velocity_x = 0
+                pet.movement.facing = direction
+                pet.social_pose = (
+                    "sitting_on_window" if pet.movement.platform else "idle"
+                )
+            active.add(scene.pair)
+            bubble = scene.bubble()
+            if bubble is None:
+                self.props.hide(scene.pair)
+                continue
+            speaker, emoji, opacity = bubble
+            pet = self.instances[speaker]
+            screen = pet.movement.screen_for(self.screens)
+            visual_top = max(0, round(pet.overlay.target().top()))
+            anchor = pet.overlay.pos() + QPoint(pet.state.size // 2, visual_top + 4)
+            self.props.bubble(scene.pair, emoji, opacity, anchor, screen, self.on_top)
+        self.props.retain(active)
 
     def drop_surfaces(self) -> tuple[WindowSurface, ...]:
         return self.window_manager.snapshot(fresh=True) if self.use_windows else ()
@@ -359,7 +443,11 @@ class PetManager(QObject):
                 pet.movement.falling
                 or pet.movement.landing
                 or pet.movement.velocity_x
-                or (pet.behavior.speed and not pet.state.paused)
+                or (
+                    pet.behavior.speed
+                    and not pet.state.paused
+                    and pet.social_pose is None
+                )
                 or pet.overlay.offset is not None
             )
             for pet in self.instances.values()
@@ -370,6 +458,7 @@ class PetManager(QObject):
 
     def close(self):
         self.timer.stop()
+        self.cancel_social()
         for pet in self.instances.values():
             pet.overlay.close()
             pet.overlay.deleteLater()
