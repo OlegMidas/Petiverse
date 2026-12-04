@@ -10,6 +10,7 @@ from PySide6.QtGui import QGuiApplication
 from .behavior import BehaviorEngine, Personality
 from .movement import PRESETS, MovementEngine
 from .overlay import DesktopOverlay, available_screens
+from .social.activity import ACTIVITIES
 from .social.interaction import Participant, SocialInteractionEngine
 from .social.props import PropManager
 from .sprites import EMBER, AnimationEngine, Sprite, SpriteLoader
@@ -356,6 +357,7 @@ class PetManager(QObject):
                 movement.size,
                 support,
                 pet.behavior.state,
+                (seat.left, seat.right) if seat else None,
             )
         return participants
 
@@ -367,6 +369,7 @@ class PetManager(QObject):
         for pet in self.instances.values():
             pet.social_pose = None
         active = set()
+        furnished = set()
         for scene in self.social.scenes:
             left, right = (self.instances[key] for key in scene.pair)
             facing = (
@@ -378,10 +381,31 @@ class PetManager(QObject):
             for pet, direction in ((left, facing), (right, -facing)):
                 pet.movement.velocity_x = 0
                 pet.movement.facing = direction
-                pet.social_pose = (
+                pet.social_pose = scene.pose or (
                     "sitting_on_window" if pet.movement.platform else "idle"
                 )
             active.add(scene.pair)
+            if scene.activity:
+                activity = ACTIVITIES[scene.activity]
+                if activity.prop is not None:
+                    furnished.add(scene.pair)
+                    center_x = (
+                        left.movement.x
+                        + left.state.size / 2
+                        + right.movement.x
+                        + right.state.size / 2
+                    ) / 2
+                    feet = left.movement.y + left.state.size
+                    anchor = QPoint(round(center_x), round(feet))
+                    screen = left.movement.screen_for(self.screens)
+                    alpha = min(
+                        1.0,
+                        scene.elapsed / 0.35,
+                        (scene.duration - scene.elapsed) / 0.35,
+                    )
+                    self.props.table(
+                        scene.pair, activity.prop, alpha, anchor, screen, self.on_top
+                    )
             bubble = scene.bubble()
             if bubble is None:
                 self.props.hide(scene.pair)
@@ -392,7 +416,7 @@ class PetManager(QObject):
             visual_top = max(0, round(pet.overlay.target().top()))
             anchor = pet.overlay.pos() + QPoint(pet.state.size // 2, visual_top + 4)
             self.props.bubble(scene.pair, emoji, opacity, anchor, screen, self.on_top)
-        self.props.retain(active)
+        self.props.retain(active, furnished)
 
     def drop_surfaces(self) -> tuple[WindowSurface, ...]:
         return self.window_manager.snapshot(fresh=True) if self.use_windows else ()

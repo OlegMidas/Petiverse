@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from itertools import combinations
 from random import Random
 
+from .activity import ACTIVITIES, ActivityManager
 from .dialogue import DialogueEngine
 
 
@@ -13,6 +14,7 @@ class Participant:
     size: int
     support: tuple
     pose: str = "idle"
+    ledge: tuple[float, float] | None = None
 
 
 @dataclass
@@ -23,11 +25,36 @@ class Scene:
     elapsed: float = 0
     activity: str | None = None
 
+    def activity_gap(self, left: Participant, right: Participant) -> float:
+        return abs(left.x - right.x) - (left.size + right.size) * 0.27
+
+    @property
+    def pose(self) -> str | None:
+        return ACTIVITIES[self.activity].pose if self.activity else None
+
     @property
     def duration(self) -> float:
+        if self.activity:
+            return ACTIVITIES[self.activity].duration
         return len(self.turns) * DialogueEngine.turn_seconds + 0.55
 
     def bubble(self) -> tuple[str, str, float] | None:
+        if self.activity:
+            activity = ACTIVITIES[self.activity]
+            first_turn = activity.duration * (
+                0.62 if self.activity == "cards" else 0.39
+            )
+            index, offset = divmod(
+                self.elapsed - first_turn, DialogueEngine.turn_seconds
+            )
+            if not 0 <= index < 2 or offset >= 0.83:
+                return None
+            turn = int(index)
+            return (
+                self.pair[turn],
+                activity.reaction[turn],
+                min(1.0, offset / 0.14, (0.83 - offset) / 0.19),
+            )
         index, offset = divmod(self.elapsed - 0.35, DialogueEngine.turn_seconds)
         if not 0 <= index < len(self.turns) or offset >= 0.83:
             return None
@@ -40,6 +67,7 @@ class SocialInteractionEngine:
     def __init__(self, rng: Random | None = None):
         self.rng = rng if rng is not None else Random()
         self.dialogue = DialogueEngine(self.rng)
+        self.activities = ActivityManager(self.rng)
         self.scenes: list[Scene] = []
         self.cooldown: dict[str, float] = {}
         self.clock = 0.0
@@ -54,6 +82,8 @@ class SocialInteractionEngine:
         average_size = (left.size + right.size) / 2
         return (
             left.support == right.support
+            and (left.ledge is None or left.ledge[0] <= right.x < left.ledge[1])
+            and (right.ledge is None or right.ledge[0] <= left.x < right.ledge[1])
             and abs(left.feet - right.feet) <= 3
             and 0.42 * average_size <= distance <= min(280, 1.75 * average_size + 24)
         )
@@ -82,7 +112,14 @@ class SocialInteractionEngine:
                 continue
             scene.elapsed += seconds
             if scene.elapsed >= scene.duration:
-                self.finish(scene)
+                activity = None
+                if scene.activity is None:
+                    activity = self.activities.choose(scene.activity_gap(left, right))
+                if activity is None:
+                    self.finish(scene)
+                else:
+                    scene.activity = activity
+                    scene.elapsed = 0
         if self.clock < self.next_scan:
             return
         self.next_scan = self.clock + 1.25
