@@ -1,7 +1,7 @@
 from random import Random
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from shiboken6 import isValid
 
 from petiverse.pets import BUILTIN, PetManager, PetState
@@ -9,6 +9,7 @@ from petiverse.settings import SettingsManager
 from petiverse.social.dialogue import THEMES
 from petiverse.social.interaction import Participant, Scene, SocialInteractionEngine
 from petiverse.social.personality import CHARACTERS, PersonalityProfile, profile_for
+from petiverse.window_manager import WindowManager, WindowSurface
 
 
 def test_dialogue_alternates_and_releases_pair_with_cooldown():
@@ -192,3 +193,46 @@ def test_social_settings_round_trip_with_previous_profile(tmp_path):
     prefs.social_frequency, prefs.social_limit = 135, 2
     settings.save(profile)
     assert settings.load().preferences == prefs
+
+
+def test_window_activity_follows_platform_and_cleans_up_when_it_disappears(qapp):
+    manager = PetManager()
+    screen = manager.screens[0]
+    left, top = screen.left() + 32, screen.top() + 200
+    initial = WindowSurface((1234, 56), left, left + 460, top, left, left + 460)
+    surfaces = [initial]
+    manager.window_manager = WindowManager(lambda: tuple(surfaces), interval=0)
+    manager.configure_physics(True, 0.85, 0.16, True, False)
+    try:
+        first = manager.add(BUILTIN, PetState("ember", left + 100, top - 80, size=80))
+        second = manager.add(BUILTIN, PetState("ember", left + 238, top - 80, size=80))
+        manager.timer.stop()
+
+        def tick():
+            manager.last_tick -= 0.25
+            manager.tick()
+
+        tick()
+        participants = manager.social_participants()
+        pair = (first.state.id, second.state.id)
+        scene = Scene(pair, participants[pair[0]].support, (), 0.8, "tea")
+        manager.social.scenes.append(scene)
+        manager.update_social_views()
+        table = manager.props.tables[pair]
+        position = table.pos()
+
+        surfaces[0] = WindowSurface(
+            initial.identity, left + 30, left + 490, top + 35, left + 30, left + 490
+        )
+        tick()
+        assert table.pos() - position == QPoint(30, 35)
+        assert manager.social.scenes == [scene]
+        assert first.social_pose == second.social_pose == "sitting"
+
+        surfaces.clear()
+        tick()
+        assert not manager.social.scenes and not manager.props.tables
+        assert first.movement.falling and second.movement.falling
+    finally:
+        manager.close()
+        manager.deleteLater()
