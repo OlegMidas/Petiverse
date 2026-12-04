@@ -60,3 +60,21 @@ def test_starter_profiles_resolve_slugs_and_localized_names():
     assert profile_for("Почита", "pochita-mini") == CHARACTERS["pochita"]
     assert profile_for("Ангел").sleepiness > PersonalityProfile().sleepiness
     assert profile_for("Custom newcomer") == PersonalityProfile()
+
+
+def test_relationships_reward_proximity_and_completions_and_are_bounded():
+    engine = SocialInteractionEngine(Random(1))
+    engine.activities.enabled = False
+    pets = {
+        "a": Participant("a", 100, 320, 96, ("floor",)),
+        "b": Participant("b", 200, 320, 96, ("floor",)),
+    }
+    engine.update(6, pets)
+    nearby = engine.relationships.weight("a", "b")
+    assert 1 < nearby < 1.01
+    engine.update(engine.scenes[0].duration, pets)
+    assert engine.relationships.weight("b", "a") > nearby
+    engine.relationships.add("a", "b", 500)
+    assert engine.relationships.weight("a", "b") == 1.28
+    engine.relationships.remove("a")
+    assert engine.relationships.weight("a", "b") == 1

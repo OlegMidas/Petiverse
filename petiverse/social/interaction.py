@@ -5,6 +5,7 @@ from random import Random
 from .activity import ACTIVITIES, ActivityManager
 from .dialogue import DialogueEngine
 from .personality import PersonalityProfile
+from .relationships import RelationshipManager
 
 
 @dataclass(frozen=True)
@@ -70,10 +71,12 @@ class SocialInteractionEngine:
         self.rng = rng if rng is not None else Random()
         self.dialogue = DialogueEngine(self.rng)
         self.activities = ActivityManager(self.rng)
+        self.relationships = RelationshipManager()
         self.scenes: list[Scene] = []
         self.cooldown: dict[str, float] = {}
         self.clock = 0.0
         self.next_scan = 6.0
+        self.last_scan = 0.0
         self.next_scene = 6.0
         self.frequency = 1.0
         self.limit = 1
@@ -114,6 +117,7 @@ class SocialInteractionEngine:
                 continue
             scene.elapsed += seconds
             if scene.elapsed >= scene.duration:
+                self.relationships.add(*scene.pair, 0.15 if scene.activity else 0.08)
                 activity = None
                 if scene.activity is None:
                     a, b = left.personality, right.personality
@@ -134,25 +138,34 @@ class SocialInteractionEngine:
                     scene.elapsed = 0
         if self.clock < self.next_scan:
             return
+        nearby = [pair for pair in combinations(pets.values(), 2) if self.near(*pair)]
+        proximity = min(1.5, self.clock - self.last_scan) * 0.003
+        self.last_scan = self.clock
         self.next_scan = self.clock + 1.25
+        for left, right in nearby:
+            self.relationships.add(left.key, right.key, proximity)
         self.cooldown = {
             key: until for key, until in self.cooldown.items() if until > self.clock
         }
         if self.clock < self.next_scene or len(self.scenes) >= self.limit:
             return
         occupied = {key for scene in self.scenes for key in scene.pair}
-        ready = [
-            pet
-            for key, pet in pets.items()
-            if key not in occupied and key not in self.cooldown
+        unavailable = occupied | self.cooldown.keys()
+        candidates = [
+            (left, right)
+            for left, right in nearby
+            if left.key not in unavailable and right.key not in unavailable
         ]
-        candidates = [pair for pair in combinations(ready, 2) if self.near(*pair)]
-        if candidates and self.rng.random() < 0.19 * self.frequency:
+        affinity = [
+            self.relationships.weight(left.key, right.key) for left, right in candidates
+        ]
+        if candidates and self.rng.random() < 0.19 * self.frequency * max(affinity):
             left, right = self.rng.choices(
                 candidates,
                 weights=[
-                    a.personality.sociability + b.personality.sociability + 0.3
-                    for a, b in candidates
+                    (a.personality.sociability + b.personality.sociability + 0.3)
+                    * weight
+                    for (a, b), weight in zip(candidates, affinity, strict=True)
                 ],
             )[0]
             if self.rng.random() < (0.5 + right.personality.sociability) / (

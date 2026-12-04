@@ -282,6 +282,7 @@ class PetManager(QObject):
 
     def remove(self, instance_id: str):
         self.cancel_social(instance_id)
+        self.social.relationships.remove(instance_id)
         pet = self.instances.pop(instance_id)
         pet.overlay.close()
         pet.overlay.deleteLater()
@@ -488,3 +489,4 @@ class PetManager(QObject):
             pet.overlay.close()
             pet.overlay.deleteLater()
         self.instances.clear()
+        self.social.relationships.scores.clear()
