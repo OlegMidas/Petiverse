@@ -125,6 +125,13 @@ class Application:
             WINDOWS and prefs.window_platforms,
             prefs.window_roaming,
         )
+        self.manager.configure_social(
+            prefs.social_enabled,
+            prefs.social_frequency / 100,
+            prefs.social_bubbles,
+            prefs.social_activities,
+            prefs.social_limit,
+        )
         self.sound.setVolume(prefs.volume / 100)
         if WINDOWS and prefs.pause_fullscreen:
             if not self.fullscreen_timer.isActive():
@@ -178,11 +185,13 @@ def smoke_test(app):
 
     from PIL import Image, ImageDraw
 
+    from .social.interaction import Scene
+
     with TemporaryDirectory(prefix="petiverse-smoke-") as folder:
         root = Path(folder)
         controller = Application(app, SettingsManager(root / "profile"))
         controller.dashboard.show()
-        controller.manager.add(BUILTIN)
+        first = controller.manager.add(BUILTIN, size=80)
         source = root / "sample"
         source.mkdir()
         sheet = Image.new("RGBA", (1536, 1872))
@@ -198,9 +207,36 @@ def smoke_test(app):
             encoding="utf-8",
         )
         definition = controller.importer.install(source)
-        instance = controller.manager.add(definition)
+        instance = controller.manager.add(definition, size=80)
+        manager = controller.manager
+        social_valid = False
+        if manager.screens:
+            screen = manager.screens[0]
+            feet = screen.bottom() + 1
+            for pet, inset in ((first, 100), (instance, 230)):
+                pet.movement.x = screen.left() + inset
+                pet.movement.y = feet - pet.state.size
+                pet.movement.release(manager.screens)
+                pet.place()
+            participants = manager.social_participants()
+            pair = (first.state.id, instance.state.id)
+            if all(key in participants for key in pair):
+                scene = Scene(
+                    pair, participants[pair[0]].support, ("😊", "❤️", "👍", "😊"), 0.6
+                )
+                manager.social.scenes.append(scene)
+                manager.update_social_views()
+                bubble = manager.props.bubbles[pair]
+                social_valid = bubble.isVisible() and not bubble.grab().isNull()
+                scene.activity, scene.elapsed = "tea", 0.8
+                manager.update_social_views()
+                table = manager.props.tables[pair]
+                social_valid &= table.isVisible() and not table.grab().isNull()
+                manager.cancel_social()
+                social_valid &= not (manager.props.bubbles or manager.props.tables)
         valid = (
-            len(controller.manager.instances) == 2
+            social_valid
+            and len(controller.manager.instances) == 2
             and not instance.overlay.frame.isNull()
             and not controller.dashboard.windowIcon().isNull()
             and (ASSETS / "chime.wav").is_file()

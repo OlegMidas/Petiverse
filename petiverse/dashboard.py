@@ -803,6 +803,37 @@ class Dashboard(QWidget):
             self.check("window_roaming", "Roam and jump from windows", self.windows)
         )
         body.addWidget(physics)
+        social = panel()
+        social_controls = QVBoxLayout(social)
+        social_controls.setContentsMargins(17, 13, 17, 13)
+        social_controls.addWidget(
+            label(self.translate_ui("Pet social life"), "SectionTitle")
+        )
+        for key, caption in (
+            ("social_enabled", "Enable social interactions"),
+            ("social_bubbles", "Show emoji bubbles"),
+            ("social_activities", "Allow shared activities"),
+        ):
+            social_controls.addWidget(self.check(key, caption))
+        for key, caption, low, high, suffix in (
+            ("social_frequency", "Social interaction frequency", 25, 175, "%"),
+            ("social_limit", "Simultaneous social scenes", 1, 2, ""),
+        ):
+            social_row = QHBoxLayout()
+            field = label(self.translate_ui(caption), "Field")
+            control = number(
+                getattr(preferences, key),
+                low,
+                high,
+                suffix,
+                lambda value, option=key: self.settings_changed.emit(option, value),
+                self.translate_ui(caption),
+            )
+            field.setBuddy(control)
+            social_row.addWidget(field, 1)
+            social_row.addWidget(control)
+            social_controls.addLayout(social_row)
+        body.addWidget(social)
         body.addWidget(
             button(self.translate_ui("Start tutorial"), self.tutorial.begin),
             alignment=Qt.AlignmentFlag.AlignLeft,

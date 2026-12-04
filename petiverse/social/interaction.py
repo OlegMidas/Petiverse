@@ -27,6 +27,7 @@ class Scene:
     turns: tuple[str, ...]
     elapsed: float = 0
     activity: str | None = None
+    activity_emojis: bool = True
 
     def activity_gap(self, left: Participant, right: Participant) -> float:
         return abs(left.x - right.x) - (left.size + right.size) * 0.27
@@ -43,6 +44,8 @@ class Scene:
 
     def bubble(self) -> tuple[str, str, float] | None:
         if self.activity:
+            if not self.activity_emojis:
+                return None
             activity = ACTIVITIES[self.activity]
             first_turn = activity.duration * (
                 0.62 if self.activity == "cards" else 0.39
@@ -135,6 +138,9 @@ class SocialInteractionEngine:
                     self.finish(scene)
                 else:
                     scene.activity = activity
+                    scene.activity_emojis = (
+                        activity == "rest" or self.rng.random() < 0.65
+                    )
                     scene.elapsed = 0
         if self.clock < self.next_scan:
             return

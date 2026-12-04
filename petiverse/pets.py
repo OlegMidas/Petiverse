@@ -208,6 +208,8 @@ class PetManager(QObject):
         self.fall_preset = PRESETS["slow"]
         self.window_manager = WindowManager(read_windows)
         self.social = SocialInteractionEngine()
+        self.social_enabled = True
+        self.social_bubbles = True
         self.props = PropManager()
         self.use_windows = False
         self.roam_windows = True
@@ -282,6 +284,7 @@ class PetManager(QObject):
 
     def remove(self, instance_id: str):
         self.cancel_social(instance_id)
+        self.social.cooldown.pop(instance_id, None)
         self.social.relationships.remove(instance_id)
         pet = self.instances.pop(instance_id)
         pet.overlay.close()
@@ -324,8 +327,15 @@ class PetManager(QObject):
                     pet.tick(
                         seconds, self.frequency, self.screens, self.animations_paused
                     )
-            self.social.update(seconds, self.social_participants())
-            self.update_social_views()
+            if self.social_enabled:
+                self.social.update(seconds, self.social_participants())
+                if (
+                    self.social.scenes
+                    or self.props.bubbles
+                    or self.props.tables
+                    or any(pet.social_pose for pet in self.instances.values())
+                ):
+                    self.update_social_views()
         else:
             self.cancel_social()
         self.reschedule()
@@ -386,7 +396,8 @@ class PetManager(QObject):
                 pet.social_pose = scene.pose or (
                     "sitting_on_window" if pet.movement.platform else "idle"
                 )
-            active.add(scene.pair)
+            if self.social_bubbles:
+                active.add(scene.pair)
             if scene.activity:
                 activity = ACTIVITIES[scene.activity]
                 if activity.prop is not None:
@@ -408,7 +419,7 @@ class PetManager(QObject):
                     self.props.table(
                         scene.pair, activity.prop, alpha, anchor, screen, self.on_top
                     )
-            bubble = scene.bubble()
+            bubble = scene.bubble() if self.social_bubbles else None
             if bubble is None:
                 self.props.hide(scene.pair)
                 continue
@@ -419,6 +430,27 @@ class PetManager(QObject):
             anchor = pet.overlay.pos() + QPoint(pet.state.size // 2, visual_top + 4)
             self.props.bubble(scene.pair, emoji, opacity, anchor, screen, self.on_top)
         self.props.retain(active, furnished)
+
+    def configure_social(
+        self,
+        enabled: bool,
+        frequency: float,
+        bubbles: bool,
+        activities: bool,
+        limit: int,
+    ):
+        self.social_enabled = enabled
+        self.social_bubbles = bubbles
+        self.social.frequency = frequency
+        self.social.activities.enabled = activities
+        self.social.limit = limit
+        if not enabled:
+            self.cancel_social()
+            return
+        for index, scene in enumerate(self.social.scenes[:]):
+            if index >= limit or (scene.activity is not None and not activities):
+                self.social.finish(scene)
+        self.update_social_views()
 
     def drop_surfaces(self) -> tuple[WindowSurface, ...]:
         return self.window_manager.snapshot(fresh=True) if self.use_windows else ()

@@ -58,7 +58,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: |
-          python -m pytest -q tests/test_windows_geometry.py
+          python -m pytest -q tests/test_windows_geometry.py tests/test_social.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:QT_SCALE_FACTOR = "1"
           python tests/windows_platform_probe.py dist/Petiverse/Petiverse.exe
@@ -67,7 +67,7 @@ jobs:
           python tests/windows_platform_probe.py dist/Petiverse/Petiverse.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: Petiverse-Windows-x64-v0.2.3
+          name: Petiverse-Windows-x64-v0.3.0
           path: dist/Petiverse/
           if-no-files-found: error
 

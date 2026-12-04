@@ -1,7 +1,13 @@
 from random import Random
 
+import pytest
+from PySide6.QtCore import Qt
+from shiboken6 import isValid
+
+from petiverse.pets import BUILTIN, PetManager, PetState
+from petiverse.settings import SettingsManager
 from petiverse.social.dialogue import THEMES
-from petiverse.social.interaction import Participant, SocialInteractionEngine
+from petiverse.social.interaction import Participant, Scene, SocialInteractionEngine
 from petiverse.social.personality import CHARACTERS, PersonalityProfile, profile_for
 
 
@@ -78,3 +84,111 @@ def test_relationships_reward_proximity_and_completions_and_are_bounded():
     assert engine.relationships.weight("a", "b") == 1.28
     engine.relationships.remove("a")
     assert engine.relationships.weight("a", "b") == 1
+
+
+@pytest.mark.parametrize("count", [5, 10, 20])
+def test_many_pets_respect_budget_and_keep_scenes_disjoint(count):
+    engine = SocialInteractionEngine(Random(12))
+    engine.limit = 2
+    engine.frequency = 1.75
+    pets = {
+        str(i): Participant(str(i), 90 * i, 320, 72, ("floor",)) for i in range(count)
+    }
+    peak = 0
+    starts = set()
+    for _ in range(2_400):
+        engine.update(0.125, pets)
+        pairs = [key for scene in engine.scenes for key in scene.pair]
+        assert len(pairs) == len(set(pairs))
+        assert len(engine.scenes) <= 2
+        peak = max(peak, len(engine.scenes))
+        starts.update(
+            (scene.pair, round(engine.clock - scene.elapsed, 2))
+            for scene in engine.scenes
+        )
+    assert 1 <= peak <= 2
+    assert len(starts) > 5
+    assert len(engine.relationships.scores) <= count * (count - 1) // 2
+
+
+@pytest.mark.parametrize("activity", ["tea", "cards", "rest"])
+def test_scene_draws_and_disposes_temporary_widgets(qapp, qtbot, activity):
+    manager = PetManager()
+    screen = manager.screens[0]
+    size = 80
+    y = screen.bottom() + 1 - size
+    try:
+        left = manager.add(
+            BUILTIN, PetState("ember", screen.left() + 105, y, size=size)
+        )
+        right = manager.add(
+            BUILTIN, PetState("ember", screen.left() + 236, y, size=size)
+        )
+        manager.timer.stop()
+        left.behavior.state = "walking"
+        right.behavior.state = "running"
+        participants = manager.social_participants()
+        scene = Scene(
+            (left.state.id, right.state.id),
+            participants[left.state.id].support,
+            ("😊", "❤️", "👍", "😊"),
+            0.6,
+        )
+        manager.social.scenes.append(scene)
+        manager.update_social_views()
+        assert left.social_pose == right.social_pose == "idle"
+        assert (left.movement.facing, right.movement.facing) == (1, -1)
+        x = left.state.x
+        left.tick(0.1, 1, [screen])
+        assert left.state.x == x
+        bubble = manager.props.bubbles[scene.pair]
+        assert bubble.isVisible() and not bubble.grab().isNull()
+        assert bubble.windowFlags() & Qt.WindowType.WindowTransparentForInput
+        assert bubble.opacity == pytest.approx(1)
+
+        scene.elapsed = 0.39
+        manager.update_social_views()
+        assert 0 < bubble.opacity < 1
+        scene.elapsed = 1.24
+        manager.update_social_views()
+        assert not bubble.isVisible()
+        scene.activity, scene.elapsed = activity, 0.8
+        manager.update_social_views()
+        table = manager.props.tables.get(scene.pair)
+        if activity == "rest":
+            assert table is None
+        else:
+            assert table is not None and table.isVisible()
+            image = table.grab().toImage()
+            assert image.pixelColor(0, 0).alpha() == 0
+            assert (
+                image.pixelColor(
+                    round(15 * image.devicePixelRatio()),
+                    round(15 * image.devicePixelRatio()),
+                ).alpha()
+                > 0
+            )
+        assert left.social_pose == right.social_pose == "sitting"
+        left.overlay.grabbed.emit()
+        assert not manager.social.scenes
+        assert not manager.props.bubbles and not manager.props.tables
+        assert left.social_pose is right.social_pose is None
+        qtbot.waitUntil(lambda: not isValid(bubble))
+        if table is not None:
+            qtbot.waitUntil(lambda: not isValid(table))
+    finally:
+        manager.close()
+        manager.deleteLater()
+
+
+def test_social_settings_round_trip_with_previous_profile(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"version":1,"preferences":{"language":"ru"}}', encoding="utf-8")
+    settings = SettingsManager(tmp_path)
+    profile = settings.load()
+    assert profile.preferences.social_enabled and profile.preferences.social_limit == 1
+    prefs = profile.preferences
+    prefs.social_enabled = prefs.social_bubbles = prefs.social_activities = False
+    prefs.social_frequency, prefs.social_limit = 135, 2
+    settings.save(profile)
+    assert settings.load().preferences == prefs

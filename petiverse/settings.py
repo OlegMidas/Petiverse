@@ -31,6 +31,11 @@ class Preferences:
     collision_elasticity: int = 16
     window_platforms: bool = True
     window_roaming: bool = True
+    social_enabled: bool = True
+    social_frequency: int = 100
+    social_bubbles: bool = True
+    social_activities: bool = True
+    social_limit: int = 1
     frequency: int = 100
     default_size: int = 128
     limit: int = 8
@@ -104,6 +109,9 @@ class SettingsManager:
                 "advanced_physics",
                 "window_platforms",
                 "window_roaming",
+                "social_enabled",
+                "social_bubbles",
+                "social_activities",
                 "on_top",
                 "click_through",
                 "power_saving",
@@ -118,6 +126,8 @@ class SettingsManager:
                 ("throw_strength", 0, 150),
                 ("collision_elasticity", 0, 45),
                 ("frequency", 0, 200),
+                ("social_frequency", 25, 175),
+                ("social_limit", 1, 2),
                 ("default_size", 48, 384),
                 ("limit", 1, MAX_ACTIVE_PETS),
             ):
