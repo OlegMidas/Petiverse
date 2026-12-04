@@ -1,15 +1,6 @@
-from dataclasses import dataclass
 from random import Random
 
-
-@dataclass(frozen=True)
-class Personality:
-    activity: float = 1.0
-    sociability: float = 0.5
-    curiosity: float = 0.5
-    sleepiness: float = 1.0
-    friendliness: float = 0.5
-    playfulness: float = 0.5
+from .social.personality import PersonalityProfile as Personality
 
 
 class BehaviorEngine:
@@ -56,7 +47,13 @@ class BehaviorEngine:
         else:
             self.state = self.rng.choices(
                 ["idle", "walking", "running", "sitting", "playing"],
-                [2, 6, 1, 2, 0.5 + self.personality.playfulness],
+                [
+                    2,
+                    6,
+                    1,
+                    1 + 2 * self.personality.calmness,
+                    0.5 + self.personality.playfulness,
+                ],
             )[0]
         ranges = {"walking": (2, 6), "running": (1, 2), "sleeping": (12, 24)}
         self.remaining = self.rng.uniform(*ranges.get(self.state, (2, 5)))

@@ -358,6 +358,7 @@ class PetManager(QObject):
                 support,
                 pet.behavior.state,
                 (seat.left, seat.right) if seat else None,
+                pet.definition.personality,
             )
         return participants
 

@@ -2,6 +2,7 @@ from random import Random
 
 from petiverse.social.dialogue import THEMES
 from petiverse.social.interaction import Participant, SocialInteractionEngine
+from petiverse.social.personality import CHARACTERS, PersonalityProfile, profile_for
 
 
 def test_dialogue_alternates_and_releases_pair_with_cooldown():
@@ -38,8 +39,9 @@ def test_window_scene_requires_shared_visible_segment():
     assert not SocialInteractionEngine.near(left, right)
 
 
-def test_activity_starts_after_dialogue_and_restores_behavior():
+def test_activity_starts_after_dialogue_and_restores_behavior(monkeypatch):
     engine = SocialInteractionEngine(Random(1))
+    monkeypatch.setattr(engine.activities, "choose", lambda gap, weights: "rest")
     pets = {
         "a": Participant("a", 100, 320, 96, ("floor",)),
         "b": Participant("b", 200, 320, 96, ("floor",)),
@@ -50,3 +52,11 @@ def test_activity_starts_after_dialogue_and_restores_behavior():
     assert scene.activity == "rest" and scene.pose == "sitting"
     engine.update(scene.duration, pets)
     assert not engine.scenes
+
+
+def test_starter_profiles_resolve_slugs_and_localized_names():
+    assert profile_for("Киллуа Золдик", "killua-2") == CHARACTERS["killua"]
+    assert profile_for("Ryuzaki", "lawliet") == CHARACTERS["l"]
+    assert profile_for("Почита", "pochita-mini") == CHARACTERS["pochita"]
+    assert profile_for("Ангел").sleepiness > PersonalityProfile().sleepiness
+    assert profile_for("Custom newcomer") == PersonalityProfile()

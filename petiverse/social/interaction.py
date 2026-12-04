@@ -4,6 +4,7 @@ from random import Random
 
 from .activity import ACTIVITIES, ActivityManager
 from .dialogue import DialogueEngine
+from .personality import PersonalityProfile
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class Participant:
     support: tuple
     pose: str = "idle"
     ledge: tuple[float, float] | None = None
+    personality: PersonalityProfile = PersonalityProfile()
 
 
 @dataclass
@@ -114,7 +116,17 @@ class SocialInteractionEngine:
             if scene.elapsed >= scene.duration:
                 activity = None
                 if scene.activity is None:
-                    activity = self.activities.choose(scene.activity_gap(left, right))
+                    a, b = left.personality, right.personality
+                    activity = self.activities.choose(
+                        scene.activity_gap(left, right),
+                        {
+                            "tea": 0.7 + (a.calmness + b.calmness) * 0.6,
+                            "cards": 0.4 + a.playfulness + b.playfulness,
+                            "rest": 0.4
+                            + (a.calmness + b.calmness + a.sleepiness + b.sleepiness)
+                            * 0.32,
+                        },
+                    )
                 if activity is None:
                     self.finish(scene)
                 else:
@@ -136,8 +148,24 @@ class SocialInteractionEngine:
         ]
         candidates = [pair for pair in combinations(ready, 2) if self.near(*pair)]
         if candidates and self.rng.random() < 0.19 * self.frequency:
-            left, right = self.rng.choice(candidates)
+            left, right = self.rng.choices(
+                candidates,
+                weights=[
+                    a.personality.sociability + b.personality.sociability + 0.3
+                    for a, b in candidates
+                ],
+            )[0]
+            if self.rng.random() < (0.5 + right.personality.sociability) / (
+                1 + left.personality.sociability + right.personality.sociability
+            ):
+                left, right = right, left
             self.scenes.append(
-                Scene((left.key, right.key), left.support, self.dialogue.start())
+                Scene(
+                    (left.key, right.key),
+                    left.support,
+                    self.dialogue.start(
+                        left.personality, right.personality, (left.pose, right.pose)
+                    ),
+                )
             )
             self.next_scene = self.clock + 5

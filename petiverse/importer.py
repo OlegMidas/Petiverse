@@ -16,6 +16,7 @@ from zlib import error as DeflateError
 from PIL import Image
 
 from .pets import PetDefinition
+from .social.personality import profile_for
 from .sprites import Clip, Sprite
 
 MAX_JSON = 128 * 1024
@@ -348,6 +349,9 @@ class ImportManager:
                 FRAME_WIDTH,
                 FRAME_HEIGHT,
                 package.clips,
+            ),
+            personality=profile_for(
+                package.name, catalog_slug if isinstance(catalog_slug, str) else None
             ),
             catalog_slug=catalog_slug if isinstance(catalog_slug, str) else None,
         )
